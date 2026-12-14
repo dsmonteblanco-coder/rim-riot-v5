@@ -64,7 +64,10 @@ function dressKit(model, team, i) {
   const kit = kits[team];
   model.traverse(o => {
     if (!o.isMesh) return;
-    if (HIDE.has(o.name) || (o.name.startsWith('RR_Hair_') && o.name !== HAIR[[0,1,2,3,0][i % 5]])) { o.visible = false; return; }
+    const pr = profile(i);
+    if (o.name.startsWith('RR_Beard_')) { o.visible = false; return; } // beards are a texture layer (meshes read as a collar)
+    if (o.name.startsWith('RR_Hair_')) { if (!pr.hair.includes(o.name)) { o.visible = false; return; } o.material = hairMat(o.material, pr); }
+    if (o.name === 'RR_Body') o.material = bodyMat(o.material, pr);
     if (o.name === 'RR_Jersey') {
       o.material = o.material.clone(); o.material.roughness = .62;
       recolor(o, 'jersey', kit);
@@ -73,6 +76,7 @@ function dressKit(model, team, i) {
       recolor(o, 'shorts', kit);
     }
     if (!m0t(o)) o.material.side = T.FrontSide; // round 4: opaque parts don't need DoubleSide
+    if (ENV.tex && o.material.isMeshStandardMaterial) { o.material.envMap = ENV.tex; o.material.needsUpdate = true; }
     o.frustumCulled = false;
     o.castShadow = false;
   });
@@ -393,4 +397,77 @@ function armsAndFeet(h, a, p, dt, mode) {
   const tgt = p.jump <= .05 && !/[?&]ground=0/.test(location.search) ? A.lo0 - lo : 0;
   A.gy += (tgt - A.gy) * (1 - Math.exp(-25 * dt));
   h.model.position.y = A.gy / (a.root.scale.y || 1) / (h.model.scale.y || 1) * (h.model.scale.y || 1);
+}
+
+// Round 9: original, deterministic player looks. Skin = CC0 MakeHuman/MPFB skin maps (colour, normal, roughness)
+// from Rim Riot v2 in 4 base tones x tint = 8 tones across the real pro range; hair styles from hooper.glb's
+// MPFB hair meshes; beards as v2's stubble layer on the skin shader; cheap subsurface-ish warm wrap.
+const TONES = [ // [texture, tint]  light -> deep
+  ['light', [1, 1, 1]], ['tan', [1, 1, 1]], ['tan', [.9, .86, .83]], ['mid', [1.08, 1.06, 1.05]],
+  ['mid', [.9, .87, .85]], ['dark', [1.12, 1.08, 1.06]], ['dark', [.9, .87, .86]], ['dark', [.7, .68, .68]] ];
+const TONE_W = [1, 1, 1, 2, 2, 2, 2, 2]; // weighted toward the deeper tones, like a pro roster
+const HAIRS = { hightop: ['RR_Hair_afro'], fade: ['RR_Hair_fadebase'], bald: [], buzz: ['RR_Hair_buzz'], fade0: ['RR_Hair_fade'], crop: ['RR_Hair_crop'], short: ['RR_Hair_short'],
+  twists: ['RR_Hair_twists'], afro: ['RR_Hair_afro'], braids: ['RR_Hair_cornrows'], locs: ['RR_Hair_dreads'], fadebase: ['RR_Hair_fadebase'] };
+const HAIR_COLS = ['#141110', '#1b1512', '#231a14', '#3a2a1e', '#5a3f28', '#8a6a44'];
+const hash = n => { n = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); n ^= n >>> 13; n = Math.imul(n, 0xc2b2ae35); return ((n ^ n >>> 16) >>> 0) / 4294967296; };
+const pick = (w, u) => { const t = w.reduce((a, b) => a + b, 0); let x = u * t; for (let k = 0; k < w.length; k++) if ((x -= w[k]) < 0) return k; return w.length - 1; };
+const FORCE = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+export function profile(i) {
+  const skin = FORCE.has('tone') ? +FORCE.get('tone') : pick(TONE_W, hash(i * 3 + 11));
+  const deep = skin >= 3;
+  // Only the hair meshes that read as men's athletic cuts at close range (round 9 close-ups): the twists, cornrows
+  // and dreads meshes in hooper.glb render as a side-swept bob / long bob / neck collar, so they stay unused.
+  const styles = deep ? ['fade', 'bald', 'short', 'hightop', 'crop'] : ['short', 'crop', 'fade', 'bald'];
+  const sw = deep ? [3, 1.6, 2, 1.6, .8] : [3, 2, 2, 1];
+  let style = styles[pick(sw, hash(i * 5 + 3))];
+  if (FORCE.has('hairs')) style = FORCE.get('hairs').split(',')[i % FORCE.get('hairs').split(',').length];
+  const hc = deep ? HAIR_COLS[pick([3, 3, 2, 1, 0, 0], hash(i * 7 + 1))] : HAIR_COLS[pick([1, 1, 2, 2, 2, 1], hash(i * 7 + 1))];
+  const beard = ['none', 'stubble', 'stubble', 'short', 'full', 'none'][Math.floor(hash(i * 13 + 5) * 6)];
+  return { skin, style, hair: HAIRS[style] || [], hairCol: hc, beard };
+}
+let SKIN = null, STUB = null;
+const texLoader = new T.TextureLoader();
+function tex(url, srgb) { const t = texLoader.load(url); t.flipY = false; t.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace; t.anisotropy = 4; return t; }
+function skinTex(name) {
+  SKIN ??= {}; STUB ??= tex('./assets/v2/hooper_stubble.png', false);
+  const u = './assets/v2/hooper_skin_' + name;
+  return SKIN[name] ??= { map: tex(u + '.jpg', true), n: LITE ? null : tex(u + '_n.jpg', false), r: LITE ? null : tex(u + '_r.jpg', false) };
+}
+const bodyCache = new Map(), hairCache = new Map();
+// iPhone / touch: colour map only (normal + roughness maps cost fps in the throttled phone test)
+const LITE = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches && FORCE.get('lite') !== '0' || FORCE.get('lite') === '1';
+const LOOKS = !FORCE.has('looks') || FORCE.get('looks') !== '0';
+function bodyMat(base, pr) {
+  if (!LOOKS) return base;
+  const key = pr.skin + pr.beard + pr.hairCol;
+  if (bodyCache.has(key)) return bodyCache.get(key);
+  const [tn, mul] = TONES[pr.skin], t = skinTex(tn);
+  const m = new T.MeshStandardMaterial({ map: t.map, normalMap: LITE ? null : t.n, roughnessMap: LITE ? null : t.r, normalScale: new T.Vector2(.8, .8), color: new T.Color(...mul), roughness: 1, metalness: 0, envMapIntensity: .55 });
+  const bk = { none: 0, stubble: .6, short: .95, full: 1 }[pr.beard] || 0;
+  const u = { uStubble: { value: STUB }, uBeardK: { value: bk }, uBeardCol: { value: new T.Color(pr.hairCol).multiplyScalar(.55) } };
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, u);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uStubble; uniform float uBeardK; uniform vec3 uBeardCol;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n if (uBeardK > 0.0) { float stb = texture2D(uStubble, vMapUv).a; float bk = clamp(stb * (0.6 + uBeardK * 0.9), 0.0, 1.0) * uBeardK;\n diffuseColor.rgb = mix(diffuseColor.rgb, min(diffuseColor.rgb, uBeardCol + diffuseColor.rgb * 0.25), bk * 0.92); }')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(0.42, 0.8, clamp(roughnessFactor, 0.0, 1.0));')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vec3(0.06, 0.026, 0.018);');
+  };
+  m.customProgramCacheKey = () => 'rr9skin';
+  bodyCache.set(key, m); return m;
+}
+function hairMat(base, pr) {
+  if (!LOOKS) return base;
+  const key = base.name + pr.hairCol;
+  if (hairCache.has(key)) return hairCache.get(key);
+  const m = base.clone(); m.color = new T.Color(pr.hairCol).multiplyScalar(m.map ? 2.2 : 1); m.roughness = .62; m.envMapIntensity = .4;
+  if (m.transparent) { m.alphaTest = .35; m.transparent = false; m.depthWrite = true; m.side = LITE ? T.FrontSide : T.DoubleSide; } // cutout: no sorting artefacts, cheaper
+  hairCache.set(key, m); return m;
+}
+
+// Round 9: environment reflections on the players only (scene.mjs passes the arena env; null = fallback off).
+const ENV = { tex: null };
+export function setPlayerEnv(tex) {
+  if (ENV.tex === tex) return; ENV.tex = tex;
+  for (const d of dressed) d.model.traverse(o => { if (o.isMesh && o.material?.isMeshStandardMaterial) { o.material.envMap = tex; o.material.needsUpdate = true; } });
 }

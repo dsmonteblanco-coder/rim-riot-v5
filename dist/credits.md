@@ -34,3 +34,8 @@ Three.js is distributed with its license in vendor/THREE-LICENSE.txt.
 
 ## Full Body Flow reference
 - [NBA 2K27 Arcade Edition App Store preview](https://apps.apple.com/us/app/nba-2k27-arcade-edition/id6760640090): around 0:01 and 0:23, the pickup stays close to the torso; around 0:17, the landing continues into a bent-knee, hips-back stance. Reference only. Full Body Flow blends the existing original and licensed poses through those state changes; no 2K media or motion files are included.
+
+## Round 9 looks
+- Player skin maps assets/v2/hooper_skin_{light,tan,mid,dark}{,_n,_r}.jpg and assets/v2/hooper_stubble.png: from the Rim Riot v2 hooper (MakeHuman / MPFB system assets, CC0). Hair meshes are the CC0 MPFB hair already in hooper.glb. All players are fictional; looks are generated per roster slot.
+- assets/wood-grain.jpg: greyscale detail made from ambientCG WoodFloor051 (https://ambientcg.com/a/WoodFloor051), CC0 1.0.
+- Arena reflections (arena-env.mjs): procedural, original.

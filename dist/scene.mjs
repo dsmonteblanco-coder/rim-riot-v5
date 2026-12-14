@@ -8,10 +8,11 @@ import {broadcastFocus} from './transition-play.mjs';
 import {COURT_MIRROR} from './ball-physics.mjs';
 import {startReplay,stepReplay} from './finish-replay.mjs';
 import {makeCrowdCards,floorSheen} from './arena-finish.mjs';
+import {arenaEnvironment} from './arena-env.mjs';
 import {buildVoltSkin} from './volt-skin.mjs';
 import {loadRosterFaces} from './roster-faces.mjs';
 import * as T from './vendor/three.module.min.js';
-import {createAthlete,poseAthlete,setBenchmarkSkin} from './hooper-rig.mjs';
+import {createAthlete,poseAthlete,setBenchmarkSkin,setPlayerEnv} from './hooper-rig.mjs';
 import {startMovementPreview,stepMovementPreview} from './movement-preview.mjs';
 import {RIM,ballAt,clamp,mix,ROSTER} from './rules.mjs';
 
@@ -98,7 +99,15 @@ function addHoop(world){
  return {net,rest:nodes};
 }
 function arena(world){
- const courtMat=new T.MeshStandardMaterial({map:courtTexture(),roughness:.57,metalness:.075});floorSheen(courtMat);
+ const lite9=matchMedia('(pointer:coarse)').matches&&!/[?&]lite=0/.test(location.search)||/[?&]lite=1/.test(location.search);
+ const courtMat=new T.MeshStandardMaterial({map:courtTexture(),roughness:lite9?.57:.46,metalness:lite9?.075:.05});floorSheen(courtMat);
+ // Round 9: real maple grain (CC0 ambientCG WoodFloor051, greyscale detail) multiplied over the plank layout.
+ if(!lite9){const grain=new T.TextureLoader().load('./assets/wood-grain.jpg');grain.wrapS=grain.wrapT=T.RepeatWrapping;grain.anisotropy=4;
+  const u={uGrain:{value:grain}},prev=courtMat.onBeforeCompile;
+  courtMat.onBeforeCompile=sh=>{prev(sh);Object.assign(sh.uniforms,u);
+   sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uGrain;')
+    .replace('#include <map_fragment>','#include <map_fragment>\n diffuseColor.rgb*=0.62+0.76*texture2D(uGrain,arenaFloorXZ*vec2(.16,.5)).r;');};
+  courtMat.customProgramCacheKey=()=>'rr-maple-sheen-v42-local-grain9';}
  const court=mesh(new T.PlaneGeometry(16,15),courtMat,world);
  court.rotation.x=-Math.PI/2;court.name='maple';
  box(world,paint('#192633'),0,-.13,0,42,.14,35);
@@ -159,6 +168,10 @@ export function createScene(canvas){
  const renderer=new T.WebGLRenderer({canvas,antialias:!touch,powerPreference:'high-performance',alpha:false});
  renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
  const scene=new T.Scene();scene.background=new T.Color('#111d2d');scene.fog=new T.Fog('#182637',21,49);
+ // Round 9: arena image-based reflections (procedural, built once) on the players only: on the floor/crowd it
+ // halved fps in the throttled phone test. Dropped by the automatic quality fallback.
+ const lite=touch&&!/[?&]lite=0/.test(location.search)||/[?&]lite=1/.test(location.search);
+ let envTex=null;try{if(!lite&&!/[?&]env=0/.test(location.search))envTex=arenaEnvironment(renderer);setPlayerEnv(envTex);}catch(e){console.warn('arena env',e);}
  scene.add(new T.HemisphereLight(0xb8d8ff,0xA47A5E,1.67));
  const sun=new T.DirectionalLight(0xffe9d5,2.68);sun.position.set(2.8,5.3,-4);scene.add(sun);
  const rimLight=new T.DirectionalLight(0xb9f8ef,1.12);rimLight.position.set(-4,5,-6);scene.add(rimLight);
@@ -339,7 +352,7 @@ export function createScene(canvas){
   }
   return picked;
  }
- return {draw,resize,reset,pickTeammate,renderer,batched,setBudget(level){if(quality!==level){quality=level;resize();}},setShowcase(x){showcase=x;turntable=0;showPose='stance';walkthrough=null;compareMotion=false;needsResize=true;if(!x){reference=false;setBenchmarkSkin(humans[0],true);}},setShowPose(p){rep=null;walkthrough=null;lastMovementStage='';showPose=p;turntable=0;needsResize=true;},
+ return {draw,resize,reset,pickTeammate,renderer,batched,setBudget(level){if(quality!==level){quality=level;setPlayerEnv(level>=2?null:envTex);resize();}},setShowcase(x){showcase=x;turntable=0;showPose='stance';walkthrough=null;compareMotion=false;needsResize=true;if(!x){reference=false;setBenchmarkSkin(humans[0],true);}},setShowPose(p){rep=null;walkthrough=null;lastMovementStage='';showPose=p;turntable=0;needsResize=true;},
  toggleMovementCompare(){compareMotion=!compareMotion;walkthrough=null;rep=null;lastMovementStage='';return compareMotion;},get movementStage(){return lastMovementStage;},
  compareBase(){if(!humans[0].skin)return null;reference=!reference;setBenchmarkSkin(humans[0],!reference);needsResize=true;return reference;},
  get benchmark(){return humans[0].skin?.triangles??0;},toggleCamera(){angleMode=1-angleMode;broadcast=null;needsResize=true;return angleMode?'BASELINE':'BROADCAST';},screenAxes(){
