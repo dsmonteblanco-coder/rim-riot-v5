@@ -41,3 +41,8 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - iPhone check (Playwright WebKit, iPhone 13, portrait + landscape): menu, team select, tip, offense/defense controls, free throw, pause, period break, end of game. Fixed one blocker: at period breaks and game over, START Q2 / PLAY AGAIN opened the v2 team select instead of continuing, because the menu treated any overlay with MENU hidden as the start menu. v2-menu.mjs now treats it as the menu only when the main button says PLAY 5 ON 5. Leftover cosmetic: period/end text still says VOLT/FORGE.
 - Mocap: dist/hooper-retarget.mjs is v2's applyMx2/applyBb/armClampClip copied from builds/game-v4f.js. hooper_bb.glb and hooper_mx2.glb are baked onto the hooper rig at load. Jump shots, pull-ups, free throws, layups, dunks and crossovers play bb_jump/bb_lay/bb_dunk/bb_xo (mirrored by hand), synced to v5's shot timing; dribbles use the Rohr dribble. Bone quaternion normalize kept, plus a bone-scale reset to 1. Head height stayed <= 1.73 and bone scale 1 across a play sample. Dunk clip not captured in screenshots.
 - Tests 218/218. Deployed to CF test, md5 matched.
+
+## Round 5: labels, favicon, overlay team names (Dec 14 2026)
+- Labels: title "Rim Riot v5"; header small "5-ON-5 BASKETBALL"; kicker "V5 · 5-ON-5"; court floor/scoreboard "PLAY NOW LAB" textures in scene.mjs -> "5-ON-5" / "RIM RIOT".
+- Favicon: dist/favicon.svg (original basketball) + dist/apple-touch-icon.png (180px), linked in index.html.
+- Period-break/end overlays use chosen team abbrs via teamLabels() from v2-menu.mjs (same as scoreboard). Tests: no test asserted these strings. 218/218. CF test md5 ok.

@@ -1,4 +1,4 @@
-import {installMenu} from './v2-menu.mjs';
+import {installMenu,teamLabels} from './v2-menu.mjs';
 import {bindPressAction} from './press-action.mjs';
 import {beginPossessionReplay,possessionInput} from './possession-replay.mjs';
 import {hideMeterForTap} from './pump-fake.mjs';
@@ -40,11 +40,11 @@ function menuState(kind){
  restart.textContent='MENU';
  if(kind==='pause'){title('PAUSED','Resume or start another possession.');main.textContent='RESUME';}
  else if(kind==='period'){
-  title(g.last,'VOLT '+g.score[0]+' · FORGE '+g.score[1]);
+  {const [h,a]=teamLabels();title(g.last,h+' '+g.score[0]+' · '+a+' '+g.score[1]);}
   main.textContent='START '+periodLabel(g.period.n+1);
  }
  else if(kind==='over'){
-  title(g.last,g.feedback?.sub||'Change the defense and run it again.');
+  {const [h,a]=teamLabels();title(g.last,(g.feedback?.sub||'Change the defense and run it again.').replace(/\bVolt\b/g,h).replace(/\bForge\b/g,a));}
   main.textContent=g.period?'PLAY AGAIN':'RUN IT AGAIN';
  }
  else{title('PLAY NOW','Four quarters of 5-on-5. Aim the left stick and tap Pass.');main.textContent='PLAY 5 ON 5';}

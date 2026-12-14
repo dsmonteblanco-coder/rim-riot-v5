@@ -1,10 +1,10 @@
 <!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#101724"><meta name="description" content="Rim Riot v5 Play Now Lab. Original 5-on-5 browser basketball with a broadcast camera and iPhone touch controls.">
-<title>Rim Riot v5 | Mercer Benchmark</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./lab.css"><link rel="stylesheet" href="./v2-controls.css"><link rel="stylesheet" href="./v2-menu.css">
+<meta name="theme-color" content="#101724"><meta name="description" content="Rim Riot v5. Original 5-on-5 browser basketball with a broadcast camera and iPhone touch controls.">
+<title>Rim Riot v5</title><link rel="icon" href="./favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./apple-touch-icon.png"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./lab.css"><link rel="stylesheet" href="./v2-controls.css"><link rel="stylesheet" href="./v2-menu.css">
 </head><body><main id="game" aria-label="Rim Riot five on five">
 <canvas id="court" aria-label="3D basketball court"></canvas>
-<header class="brand"><b>RR</b><div>RIM RIOT<small>MERCER BENCHMARK</small></div></header>
+<header class="brand"><b>RR</b><div>RIM RIOT<small>5-ON-5 BASKETBALL</small></div></header>
 <div class="score" aria-label="Score"><div class="team teal">VOLT <strong id="home">0</strong><small id="foulsHome" hidden></small></div><div class="gameinfo"><b id="modeLabel">5 ON 5</b><strong id="gameClock" aria-label="Game clock" hidden>3:00</strong><span id="clock">24</span></div><div class="team clay"><strong id="away">0</strong><small id="foulsAway" hidden></small> FORGE</div></div>
 <nav class="top"><button id="camera" aria-label="Change camera">CAM</button><button id="slowMo" aria-label="Half-speed replay" aria-pressed="false" hidden>½×</button><button id="pause" aria-label="Pause">Ⅱ</button></nav>
 <button id="closeLook" class="athlete-close" hidden>BACK TO LAB</button>
@@ -26,11 +26,11 @@
 <div id="meter" class="meter" aria-label="Shot timing meter" hidden><span>RELEASE IN GREEN</span><div class="track"><i id="window"></i><b id="fill"></b><em id="needle"></em></div></div>
 <div class="keyhelp">WASD MOVE <i></i> SPACE SHOOT / BLOCK <i></i> V FINISH <i></i> F MOVE / STEAL <i></i> SHIFT SPRINT · P PASS</div>
 <div id="overlay" class="overlay"><section class="sheet" aria-labelledby="title">
-<div class="kicker"><i></i> RIM RIOT <span>V5 · COURTSIDE PLAYTEST</span></div>
+<div class="kicker"><i></i> RIM RIOT <span>V5 · 5-ON-5</span></div>
 <h1 id="title">PLAY NOW</h1>
 <p id="lead">Four quarters of 5-on-5. Aim the left stick and tap Pass.</p>
 <div class="menubtns"><button class="primary" id="primary" disabled>LOADING COURT</button><button class="secondary" id="restart" hidden>MENU</button></div>
-<ul class="quarter-report" id="quarterReport" aria-label="Points by period, Volt then Forge" hidden></ul>
+<ul class="quarter-report" id="quarterReport" aria-label="Points by period, home team then away team" hidden></ul>
 <label id="lengthRow" class="length-row" for="gameLength">Quarter length <select id="gameLength"><option value="180">3 minutes</option><option value="720">12 minutes</option></select></label>
 <details id="training" class="training"><summary>Practice &amp; settings</summary>
 <div class="menubtns bench-start"><button class="secondary" id="watchChain" disabled>WATCH ONE DRIVE</button><button class="secondary" id="watchDrive" disabled>WATCH NEW PULL-UP</button><button class="secondary" id="tryDrive" disabled>PULL-UP PRACTICE</button><button class="secondary" id="watchLegacy" disabled>WATCH PREVIOUS STOP</button></div>

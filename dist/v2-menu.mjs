@@ -16,6 +16,7 @@ export function matchupKits(ids = options.matchup) {
   return [{ f: f0, kit: k0 }, { f: f1, kit: k1 }];
 }
 
+export function teamLabels() { const [a, b] = matchupKits(); return [a.f.abbr, b.f.abbr]; }
 function hud() {
   const [a, b] = matchupKits();
   setKits({ primary: a.kit.primary, shorts: a.kit.shorts, name: a.f.city }, { primary: b.kit.primary, shorts: b.kit.shorts, name: b.f.city });

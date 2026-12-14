@@ -61,7 +61,7 @@ function courtTexture(){
   arc(0,-5.25,6.65,-.18,Math.PI+.18);
   c.beginPath();c.moveTo(sx(-6.54),sy(-6.5));c.lineTo(sx(-6.54),sy(-6.44));c.moveTo(sx(6.54),sy(-6.5));c.lineTo(sx(6.54),sy(-6.44));c.stroke();
   c.beginPath();c.moveTo(sx(-7.5),sy(6.48));c.lineTo(sx(7.5),sy(6.48));c.stroke();
-  c.fillStyle='#26352f';c.font='italic 900 120px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillText('RR',sx(0),sy(3.8));c.font='900 22px system-ui';c.letterSpacing='7px';c.fillText('PLAY NOW LAB',sx(0),sy(4.65));
+  c.fillStyle='#26352f';c.font='italic 900 120px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillText('RR',sx(0),sy(3.8));c.font='900 22px system-ui';c.letterSpacing='7px';c.fillText('5-ON-5',sx(0),sy(4.65));
   c.fillStyle='#dcfacc';c.font='900 33px system-ui';c.fillText('RIM RIOT  /  PLAY NOW COURT',sx(0),sy(-7.05));
   c.fillStyle='#d7edda';c.font='900 15px system-ui';
   for(let z of [-5,-3,-1,1,3,5]){c.fillStyle='#b2e8a7';c.fillRect(sx(-7.85),sy(z),13,2);c.fillRect(sx(7.72),sy(z),13,2);}
@@ -72,7 +72,7 @@ function boardTexture(){
   c.fillStyle='#0c1423';c.fillRect(0,0,w,h);
   for(let y=2;y<h;y+=4){c.fillStyle=y%8===2?'#31445250':'#20364c40';c.fillRect(0,y,w,1);}
   c.strokeStyle='#96ff7d';c.lineWidth=5;c.strokeRect(8,8,w-16,h-16);
-  c.fillStyle='#e5ffce';c.textAlign='center';c.textBaseline='middle';c.font='italic 900 85px system-ui';c.fillText('PLAY NOW LAB',w/2,95);
+  c.fillStyle='#e5ffce';c.textAlign='center';c.textBaseline='middle';c.font='italic 900 85px system-ui';c.fillText('RIM RIOT',w/2,95);
   c.fillStyle='#93df83';c.font='750 23px system-ui';c.letterSpacing='7px';c.fillText('RIM RIOT   /   V5',w/2,163);
  });
 }
