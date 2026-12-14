@@ -26,43 +26,31 @@ footer{padding:1rem 0}
 <body><main>
 <header>
 <p class="flag">Rim Riot v5 · Playtest log</p>
-<h1>What still needs to feel right</h1>
+<h1>15 improvements for a smoother game</h1>
 <p>iPhone browser · 5-on-5 · Broadcast camera. Compare the same possession before and after each change. Passing automated tests does not close a visual or physical-phone check.</p>
 <p><a href="./">Play the current build</a></p>
 </header>
 <ol>
-<li>
-<p class="flag">First priority · Change shipped, iPhone check open</p>
-<h2>Sprint → hard cut → crossover → gather</h2>
-<p>Pass when the outside foot visibly takes weight, the hips and ribs turn together without stiffening, and the receiving hand waits for the low bounce. Shoot pressed mid-crossover should not lift the ball straight off the floor or snap it to a wrist.</p>
-<p class="muted">Check left and right cuts, on-ball and off-ball, both sides of the court; repeat with the crossover followed immediately by Shoot.</p>
-<a href="./?view=flow">Watch a continuous drive</a> · <a href="./?view=motion">Compare sprint turns</a> · <a href="https://www.nba.com/watch/video/how-jalen-brunsons-elite-footwork-made-him-an-all-star?plsrc=nba">NBA: Brunson’s footwork</a> · <a href="https://www.nba.com/watch/video/shai-gilgeous-alexander-drives-to-the-lane-stops-and-hits-the-jumper">NBA: Shai’s pull-up</a>
-</li>
-<li>
-<p class="flag">Open</p>
-<h2>Layups, dunks, jumpers and recovery</h2>
-<p>Check the approach, gather, distinct takeoff, release, landing, and first two recovery steps. The long-hold regression is fixed: the ball releases late on the first jump, not after landing. Pass when shoes compress on landing, arms recover without a pose snap, and the ball releases from the active hand. Keep the jumper/free-throw meter; no meter on layups and dunks.</p>
-<a href="./?view=finishes">Compare finishes</a> · <a href="https://www.nba.com/watch/video/jalen-brunson-splits-the-double-team-for-a-layup">NBA: Brunson’s layup</a> · <a href="https://www.nba.com/watch/video/shai-gilgeous-alexander-drives-right-down-the-lane-for-the-jam">NBA: Shai’s dunk</a>
-</li>
-<li>
-<p class="flag">Open · Recheck in live 5-on-5</p>
-<h2>Defender contact, spacing and catch physics</h2>
-<p>Pass when a square defender can stop a straight drive, but a deliberate cut or retreat separates instead of pinning the player. Watch weak-side spacing, help and recovery, a pass into a moving receiver, a loose ball and both teams reacting to a rebound. The ball must reach each catch point without snapping. The blocked-out-of-bounds regression is fixed: the offense retains possession and the remaining clock.</p>
-<a href="./?view=contact">Play the contact rep</a> · <a href="./?view=possession">Watch a full possession</a> · <a href="https://www.nba.com/watch/video/shai-gilgeous-alexander-fights-through-the-defense-and-hits-the-jumper">NBA: through contact</a>
-</li>
-<li>
-<p class="flag">Open</p>
-<h2>All ten player models, animation and broadcast</h2>
-<p>Verify proportions, hands, clean hip and shoulder deformation, shorts and jerseys at the edges of movement, visible shoe contact, and natural defensive posture. Watch both ends from the broadcast angle: ball, receiver, rim and contest must stay readable without sudden swings.</p>
-<a href="./?view=fit">Inspect the model</a> · <a href="./?view=defense">Compare defensive motion</a> · <a href="https://apps.apple.com/us/app/nba-2k27-arcade-edition/id6760640090">2K27 Arcade Edition presentation reference</a>
-</li>
-<li>
-<p class="flag">Physical iPhone verification open</p>
-<h2>Touch layout, rules and full-game stability</h2>
-<p>Try two thumbs, rotation, and paused/resumed play. The left stick must remain responsive; action buttons must stay reachable and switch cleanly with possession. Offense: Sprint, Pass, Shoot, Dunk/Layup and Dribble Move. Defense: Sprint, Steal and Block. Confirm tip-off facing, fouls, free throws, and the original fire trigger, ball effect and audio. No screen/roll or kickout buttons, and no blocking popups.</p>
-<a href="https://www.videogamemanual.com/PS2/NBA%20Live%202005%20%28USA%29.pdf#page=6">NBA Live 2005 input reference</a>
-</li>
+<li><p class="flag">Updated · phone check open</p><h2>Sprint posture and arm counter-swing</h2><p>All ten players should lean and transfer weight like athletes. Opposite arms drive off the loaded shoe; no upright reset when accelerating.</p><a href="./?view=motion">Compare sprint motion</a></li>
+<li><p class="flag">Updated · phone check open</p><h2>Hard cuts, brakes, and recoveries</h2><p>Mirror left and right. The outside foot stays put; the hips drop into the stop and the free shoe clears the planted ankle.</p><a href="./?view=motion">Watch a braking sequence</a></li>
+<li><p class="flag">Regression-checked · phone check open</p><h2>Dribble Move and crossovers</h2><p>Every valid tap starts one move. A press right after the catch queues once; the ball bounces rather than jumping hand-to-hand.</p><a href="./?view=contact">Try a dribble move</a></li>
+<li><p class="flag">Regression-checked · phone check open</p><h2>Crossover into the shooting gather</h2><p>Press Shoot before and after the low bounce. Preserve the bounce on an early press; the receiving hand closes at the gather.</p><a href="./?view=flow">Watch a continuous drive</a></li>
+<li><p class="flag">Regression-checked</p><h2>Jumper release and recovery</h2><p>A held shot releases late but still on the first jump. A landed shooter can move immediately without sliding in a held pose.</p><a href="./?view=finishes">Watch the jumper</a></li>
+<li><p class="flag">Updated · solver checked</p><h2>Layup steps and one-foot takeoff</h2><p>The approach reads as a controlled gather and distinct takeoff, with the support foot still on the floor right up to launch.</p><a href="./?view=finishes">Watch a layup</a></li>
+<li><p class="flag">Updated · solver checked</p><h2>Dunk lift, landing, and first step</h2><p>The gather reads as a loaded jump, not a lift from two floating shoes. Landing absorbs through the hips and returns control to the player.</p><a href="./?view=finishes">Watch a dunk</a></li>
+<li><p class="flag">Regression-checked · phone check open</p><h2>Defensive shuffle and closeout</h2><p>Defenders lower into a stance, reverse their slide with a plant, and rise through a closeout without skating.</p><a href="./?view=defense">Compare defensive motion</a></li>
+<li><p class="flag">Updated · phone check open</p><h2>Body contact and sideline escape</h2><p>A square defender stops a straight drive; an intentional retreat or cut near a boundary should free the player without an artificial sideways boost.</p><a href="./?view=contact">Try boundary contact</a></li>
+<li><p class="flag">Regression-checked · visual tuning open</p><h2>Team spacing and help defense</h2><p>Off-ball players fill lanes without crowding the dribbler. Help defenders commit briefly and rotate back. Rebounders go after the ball while outlets hold width.</p><a href="./?view=possession">Watch five-on-five spacing</a></li>
+<li><p class="flag">Updated · regression-checked</p><h2>Passes, catches, and ball reads</h2><p>Pass endpoints remain fixed after release; catches require real reach. The shadow, bounce and spin should make flight and floor contact readable.</p><a href="./?view=possession">Watch a pass and rebound</a></li>
+<li><p class="flag">Updated · regression-checked</p><h2>Whistles, possession, clocks and fire</h2><p>Confirm tip, fouls, free throws, block out of bounds, and inbound clock continuity. Three consecutive field goals trigger the original audio and visible flame; no popups cover play.</p><a href="./?view=possession">Check the live sequence</a></li>
+<li><p class="flag">Uniform fit updated · model work open</p><h2>Player silhouettes, hands, and uniforms</h2><p>Check shoulder and hip deformation across all ten players. Hands stay attached and readable in catches; joints and cloth should not look blocky when bending.</p><a href="./?view=fit">Inspect player detail</a></li>
+<li><p class="flag">Updated · visual check open</p><h2>Broadcast camera, court, score and net</h2><p>Keep ball, nearest contest and rim readable without a zoom yank. The score and fouls must remain legible. Rim and net reactions should stay on the correct end.</p><a href="./?view=possession">Watch the broadcast angle</a></li>
+<li><p class="flag">Chrome checks · physical iPhone open</p><h2>iPhone controls and smooth frame pacing</h2><p>Test two thumbs, portrait and landscape, rotation, interruption and resumed play. Sprint and Shoot must not get stuck. Keep one Pass button, no Screen/Roll or Kickout, and no layup/dunk meter.</p><a href="./?view=contact">Open the touch playtest</a></li>
 </ol>
+<section aria-label="Basketball references"><h2>Basketball references</h2><p><a href="https://apps.apple.com/us/app/nba-2k27-arcade-edition/id6760640090">2K27 Arcade Edition: broadcast, proportions and movement</a><br>
+<a href="https://www.nba.com/watch/video/jalen-brunson-crosses-over-and-drills-the-triple">NBA: Brunson’s crossover and planted pull-up</a><br>
+<a href="https://www.nba.com/watch/video/jalen-brunson-splits-the-double-team-for-a-layup">NBA: finishing through traffic</a><br>
+<a href="https://www.videogamemanual.com/PS2/NBA%20Live%202005%20%28USA%29.pdf#page=6">NBA Live 2005: input and feel reference</a></p></section>
 <footer class="muted">Release gate: same input sequence, both directions, no new regressions. Recheck the shortest useful rep and a full 5-on-5 match. Log browser, build, and whether a physical iPhone was tested.</footer>
 </main></body>
 </html>

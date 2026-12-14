@@ -28,8 +28,17 @@ export function createConnectedShorts(parent,{sides=24,away=false,hero=true}={})
     const i=vertices.length;
     if(saddle)shared.set(key,i);
     vertices.push({leg,row,x,z,outside});ring.push(i);
-    color.copy(row===lengths.length-1?seam:fabric);
-    if(row!==lengths.length-1)color.multiplyScalar(1+.085*z+.035*Math.sin(a*3));
+    color.copy(fabric);
+    // Two broad fabric panels and narrow taped outseams make the shape
+    // read as a sewn uniform rather than a single shaded plastic shell.
+    if(outside){
+     const panel=Math.pow(Math.abs(x),8);
+     const tape=Math.pow(Math.abs(x),80);
+     color.lerp(seam, .075*panel+.42*tape);
+    }
+    if(row===0)color.multiplyScalar(.72);
+    else if(row===lengths.length-1)color.lerp(seam,.77);
+    else color.multiplyScalar(1+.068*z+.029*Math.sin(a*3));
     colors.push(color.r,color.g,color.b);
    }
    rings[leg].push(ring);
@@ -59,7 +68,8 @@ export function createConnectedShorts(parent,{sides=24,away=false,hero=true}={})
    const saddle=!outside?.235*Math.pow(Math.abs(x),.69):0;
    const y=.006-.49*lengths[row]-saddle*(1-.40*reach[row]);
    const wx=outside?x*(.203+.050*Math.min(1,lengths[row]*3)):0;
-   const backTrim=legacy?1:1-.15*Math.max(0,-z)*(1-.42*reach[row]);
+   const seat=1-Math.min(1,Math.abs(lengths[row]-.17)/.24);
+   const backTrim=legacy?1:1-Math.max(0,-z)*(.15*(1-.42*reach[row])+.065*seat);
    const wz=z*(.135+(.149-.135)*Math.min(1,lengths[row]*4))*backTrim;
    p.set(wx,y,wz).applyQuaternion(hipQ).add(hip);
    if(row){

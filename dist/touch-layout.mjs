@@ -33,3 +33,16 @@ export function dockOcclusion(bounds,viewport){
  return {bottom:Math.max(0,Math.ceil(bounds.bottom-viewport.height-(viewport.offsetTop??0))),
   right:Math.max(0,Math.ceil(bounds.right-viewport.width-(viewport.offsetLeft??0)))};
 }
+
+// Pointer capture is best-effort. A disabled/reflowed button, Safari gesture,
+// or failed capture can send release to the court instead of the old button.
+// End events bubble/capture through the window; lost capture still belongs
+// to the original button. The owner clears its pointer ID before callbacks.
+export function bindHoldEnd(host, button, activeId, finish){
+ const end=(e,released)=>{
+  if(activeId()===e.pointerId)finish(e.pointerId,released);
+ };
+ host.addEventListener('pointerup',e=>end(e,true),true);
+ host.addEventListener('pointercancel',e=>end(e,false),true);
+ button.addEventListener('lostpointercapture',e=>end(e,false));
+}

@@ -67,3 +67,13 @@
 .lab-actions[data-pass="yes"]{grid-template-columns:var(--utility) var(--utility) var(--primary);grid-template-areas:". dribble sprint" "pass finish shot"}#pass{grid-area:pass;color:#d9f7ff;border-color:#85c8f2;background:#194258ed}.score .team{position:relative}.score .team small{position:absolute;top:100%;font-size:.55rem;color:#fff2b7;background:#172638;padding:3px 5px;border-radius:0 0 4px 4px;white-space:nowrap}.score .team.teal small{left:0}.score .team.clay small{right:0}
 
 .lab-actions{z-index:3;right:max(calc(var(--safe-r) + 4px),calc(var(--dock-right,0px) + 8px));bottom:max(calc(var(--safe-b) + 3px),calc(var(--dock-bottom,0px) + 8px))}
+/* A compact original broadcast score strip; it doesn't cover extra court. */
+.score{overflow:visible;isolation:isolate;background:#121925f0;border-color:#526b7d;box-shadow:0 3px 12px #01060bcc}
+.score .team.teal{border-radius:7px 0 0 7px;background:linear-gradient(100deg,#1e3641,#101b25);color:#d8f6ee;border-bottom-color:#57d4ad}
+.score .team.clay{border-radius:0 7px 7px 0;background:linear-gradient(260deg,#493137,#1d1924);color:#ffdfd7;border-bottom-color:#f89072}
+.score .gameinfo{background:#0b101a;border-inline:1px solid #40505f}
+.score .team:after{position:absolute;inset:3px auto 3px 0;width:2px;border-radius:0 2px 2px 0;content:"";opacity:0;background:#7becc6}
+.score .team.clay:after{inset:3px 0 3px auto;border-radius:2px 0 0 2px;background:#ff9b7e}
+#game[data-possession="volt"] .score .teal:after,#game[data-possession="forge"] .score .clay:after{opacity:1}
+.score .team small{z-index:2;border:1px solid #4d5e6e;border-top:0}
+.status{font-variant-numeric:tabular-nums;border:1px solid #7891a547}

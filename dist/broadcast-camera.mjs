@@ -10,7 +10,7 @@ const right={x:-rail.z/h,y:0,z:rail.x/h},up={
  x:right.y*forward.z-right.z*forward.y,y:right.z*forward.x-right.x*forward.z,z:right.x*forward.y-right.y*forward.x
 };
 const dot=(v,a)=>v.x*a.x+v.y*a.y+v.z*a.z;
-export const broadcastFov=aspect=>aspect<.92?75:49;
+export const broadcastFov=aspect=>mix(75,49,curve((aspect-.80)/.32));
 
 function tipFraming(g,aspect){
  const fov=broadcastFov(aspect),tan=Math.tan(fov*Math.PI/360);

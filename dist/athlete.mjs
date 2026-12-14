@@ -6,7 +6,7 @@ import {defenseCapture} from './defense-capture.mjs';
 import {pumpShape} from './pump-fake.mjs';
 import {createConnectedShorts} from './connected-shorts.mjs';
 import {kitFit,hemFollow,armhole,drape} from './kit-fit.mjs';
-import {courtMovement,courtWrist,runHeelRecovery} from './court-movement.mjs';
+import {courtMovement,courtWrist,runHeelRecovery,shoeSupport} from './court-movement.mjs';
 import {CARRY_TIME,CATCH_TIME} from './ball-control.mjs';
 import {handSurface} from './hand-surface.mjs';
 import {contactPose} from './player-contact.mjs';
@@ -368,18 +368,10 @@ export function poseAthlete(a,p,g,i,dt,ballAt){
  const stridePhase=(left?0:Math.PI)+progress*Math.PI;
  const lBoot=a.feet.feet[0],rBoot=a.feet.feet[1];
  const footLead=(rBoot.x-lBoot.x)*Math.sin(a.yaw)+(rBoot.z-lBoot.z)*Math.cos(a.yaw);
- let support=null;
- if(a.hero&&!p.previousWeightTransfer){
-  let total=0,load=0;
-  const c=Math.cos(a.yaw),s=Math.sin(a.yaw);
-  for(const shoe of a.feet.feet){
-   const value=shoe.mode==='plant'?1:shoe.mode==='toe'?.29:0;
-   load+=value*((shoe.x-a.drawX)*c-(shoe.z-a.drawZ)*s);total+=value;
-  }
-  support=total>0?load/total:0;
- }
+ const support=match&&!p.previousWeightTransfer?shoeSupport(a.feet.feet,a.drawX,a.drawZ,a.yaw):null;
  const body=match&&!p.legacyMotion?(a.locomotion=courtMovement(teleport?null:a.locomotion,
-   {dt,vx:kx,vz:kz,face:a.yaw,step:progress,left,guard,on,footLead,support})):null;
+   {dt,vx:kx,vz:kz,face:a.yaw,step:progress,left,guard,on,footLead,
+    support:support?.side??null,supportDepth:support?.depth,supportContact:support?.contact})):null;
  const cutting=match&&!p.previousCut&&!p.action&&!p.jump&&gait==='run'?
   smooth(((p.motionLoad??0)-.08)/.68)*smooth((speed-.55)/2.0)*(1-guard):0;
  const turnLoad=a.turnLoad=teleport?cutting:mix(a.turnLoad??0,cutting,1-Math.exp(-(cutting>(a.turnLoad??0)?17:10)*dt));
@@ -488,7 +480,7 @@ export function poseAthlete(a,p,g,i,dt,ballAt){
   (captured?.twist??0)*motionWeight*.38+(defenseTake?.yaw??0);
  const sharedPelvis=!!a.connected&&!p.previousPelvis;
  const target=[sway-turnBank*.24,hip,bodyHit.depth*.70+(locomotion?body.chestShift*locomotion:0)+(sharedPelvis?.043:.061)*runHinge,
-  bodyHit.depth*.27+(sharedPelvis?.048:-.020)*runHinge,
+  bodyHit.depth*.27+(sharedPelvis?.048:-.020)*runHinge+(body?.balance??0)*locomotion*.54,
   lean,twist*(1-.24*forwardRun),bodyHit.roll-turnBank*.45+(locomotion?mix((-.14*delta.x/(speed||1))*move,-body.bank,locomotion):(-.14*delta.x/(speed||1))*move)+(q?.lay?.087*p.hand*q.finish:0)-(defenseTake?.bank??0),
   (locomotion?body.hipPitch*locomotion*(1-guard):0)+.063*runHinge,
   (locomotion?mix(counter*-.45+(q?.hips??0),body.hipYaw,locomotion):counter*-.45+(q?.hips??0))*(1-.29*forwardRun),

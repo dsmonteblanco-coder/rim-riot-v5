@@ -142,7 +142,7 @@ function matchInbound(g,team,origin,far,reason){
  if(g.team!==team)g.match.changes++;
  for(const p of g.players)p.pivotFake=null;
  g.match.far=far;g.team=team;g.handler=to;
- g.mode='inbound';g.match.deadRebound=false;g.match.deadReboundSpots=null;g.clock=24;g.screen=null;g.charge=null;g.flight=null;g.loose=null;g.pass=null;g.finishIntent=null;
+ g.mode='inbound';g.match.deadRebound=false;g.match.deadReboundSpots=null;g.clock=24;g.screen=null;g.charge=null;g.flight=null;g.loose=null;g.pass=null;g.finishIntent=null;g.crossIntent=null;
  const lanes=Array.from({length:5},(_,i)=>team*5+(to%5+i)%5).filter(i=>i!==to&&i!==passer);
  lanes.push(passer); // The inbounder becomes the trailer, not an instant rim runner.
  g.match.inbound={to,team,passer,spot,target,origin,lanes,age:0,hold:null,air:0,release:null,duration:0,reason};
@@ -523,7 +523,7 @@ export function passTeammate(g,to){
  const start=ballAt(g);p.pivotFake=null;
  const tight=passingWindow(g.players,g.team,from,to)<.35;
  g.pass={from,to,start,t:0,prep:.118,dur:clamp(range/14,.27,.82),kind:'team',loft:tight?.36:.20};
- g.mode='team pass';g.finishIntent=null;
+ g.mode='team pass';g.finishIntent=null;g.crossIntent=null;
  p.passPose={age:0,prep:.118,to};
  if(g.team===1)g.match.kicks=(g.match.kicks??0)+1;
  g.events.push('team pass '+g.team);
@@ -950,7 +950,10 @@ function rebound(g,dt,input){
   if(g.match){
    const side=1-actualTeam(b.lastTouch??b.shooter),remaining=g.clock;
    matchInbound(g,side,{x:clamp(b.x,-7.48,7.48),y:b.y,z:clamp(b.z,-6.62,COURT_MIRROR+6.62)},!!b.far,'Out of bounds');
-   if(side===actualTeam(b.shooter))g.clock=b.resetClock?Math.max(14,remaining):remaining;
+   if(side===actualTeam(b.shooter)){
+    g.clock=b.resetClock?Math.max(14,remaining):remaining;
+    g.match.inbound.restart=g.clock;
+   }
   }else finish(g,'OUT OF BOUNDS','The miss left the court. Run the next rep.');return;
  }
  const q={x:clamp(b.x+b.vx*.29,-6.65,6.65),z:clamp(b.z+b.vz*.29,-5.75,g.match?COURT_MIRROR+5.75:6.35)};

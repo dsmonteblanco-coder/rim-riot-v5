@@ -57,8 +57,10 @@ export function makeCrowdCards(T,seats,texture){
     // Every card faces in toward the floor. Negative-z grandstand is viewed head on.
     p.set(x,y+.55*size,z); s.set(size*(.9+pattern(i*3+8)*.17),size,1);
     cards.setMatrixAt(i,mx.compose(p,q,s));
-    const a=.76+.24*pattern(i*7+1);
-    cards.setColorAt(i,tint.setRGB(a*.91,a*.96,a));
+    // Front rows read a little brighter than the upper stands, no extra draw or uniform.
+    const a=(.72+.23*pattern(i*7+1))*(1-.22*Math.min(1,Math.max(0,(y-.38)/1.05)));
+    const warm=pattern(i*7+4);
+    cards.setColorAt(i,tint.setRGB(a*(.91+.075*warm),a*.96,a*(1-.065*warm)));
   }
   cards.computeBoundingSphere();
   return {cards,clock:u};
@@ -68,19 +70,22 @@ export function floorSheen(material){
   material.onBeforeCompile=sh=>{
     sh.vertexShader=sh.vertexShader
       .replace('#include <common>','#include <common>\nvarying vec2 arenaFloorXZ;')
-      .replace('#include <begin_vertex>','#include <begin_vertex>\narenaFloorXZ=(modelMatrix*vec4(position,1.0)).xz;');
+      .replace('#include <begin_vertex>','#include <begin_vertex>\narenaFloorXZ=vec2(position.x,-position.y);');
     sh.fragmentShader=sh.fragmentShader
       .replace('#include <common>','#include <common>\nvarying vec2 arenaFloorXZ;')
       .replace('#include <opaque_fragment>',`
         vec2 court=arenaFloorXZ;
-        vec3 toEye=normalize(cameraPosition-vec3(court.x,0.,court.y));
-        float fr=pow(1.-clamp(toEye.y,0.,1.),2.6);
-        float fwd=1.-smoothstep(0.,0.82,abs(court.y+6.9));
-        vec2 q0=court+vec2(8.,3.2), q1=court+vec2(-7.8,3.2);
-        float pools=exp(-dot(q0*q0,vec2(.065,.45)))+exp(-dot(q1*q1,vec2(.065,.45)));
-        float mask=1.-smoothstep(13.55,14.28,abs(court.x));
-        outgoingLight+=vec3(.30,.39,.54)*(fr*fwd*.42+fr*pools*.34)*mask;
+        // Baked local-floor lighting mirrors with BOTH court halves. Use
+        // polynomial bands instead of expensive pow/exp or a reflection pass.
+        float g=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+        float fresnel=g*g;
+        float sideline=1.-smoothstep(.08,.85,abs(abs(court.x)-6.48));
+        float endlight=1.-smoothstep(.10,1.05,abs(court.y+5.9));
+        float wide=1.-smoothstep(.9,6.9,abs(court.x));
+        float crosslight=1.-smoothstep(.14,2.30,abs(court.y+2.4));
+        outgoingLight+=fresnel*(vec3(.29,.38,.53)*sideline*.088
+          +vec3(.47,.34,.23)*(wide*endlight*.115+wide*crosslight*.075));
         #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey=()=> 'rr-maple-sheen-1';
+  material.customProgramCacheKey=()=> 'rr-maple-sheen-v42-local';
 }

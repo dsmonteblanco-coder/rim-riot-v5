@@ -4,8 +4,22 @@
 const limit=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
 const mix=(a,b,t)=>a+(b-a)*t;
 const smooth=x=>{const t=limit(x,0,1);return t*t*(3-2*t);};
+// Center of pressure in rig space. A lifted shoe never gets weight;
+// toe-off gives up load progressively, rather than snapping the waist
+// over a now airborne contact.
+export function shoeSupport(feet,x,z,face){
+ const c=Math.cos(face),s=Math.sin(face);
+ let lateral=0,fore=0,total=0;
+ for(const shoe of feet){
+  const contact=shoe.mode==='plant'?1:shoe.mode==='toe'?mix(.65,.22,smooth((shoe.pitch??0)/.38)):0;
+  if(!contact)continue;
+  const dx=shoe.x-x,dz=shoe.z-z;
+  lateral+=contact*(dx*c-dz*s);fore+=contact*(dx*s+dz*c);total+=contact;
+ }
+ return total?{side:lateral/total,depth:fore/total,contact:Math.min(1,total)}:{side:0,depth:0,contact:0};
+}
 export function courtMovement(prior,q){
- const {dt,vx,vz,face,step,left,guard,on,footLead,support}=q;
+ const {dt,vx,vz,face,step,left,guard,on,footLead,support,supportDepth,supportContact}=q;
  const speed=Math.hypot(vx,vz),c=Math.cos(face),s=Math.sin(face);
  const old=prior??{vx,vz,ax:0,az:0,turn:0,face,fwd:0,brake:0,bank:0};
  const blend=(hz)=>1-Math.exp(-hz*Math.min(.10,dt)),sample=Math.max(.005,dt);
@@ -32,8 +46,12 @@ export function courtMovement(prior,q){
  const compression=support==null?0:mix(old.compression??0,
   (.024*(1-rise)*guard+.029*brake+.028*smooth(Math.abs(aS)/13)*active),blend(17));
  const armLead=support==null?null:mix(old.armLead??0,-across,blend(brake>.18?18:24));
+ // The trunk settles over the loaded stance during a cut or stop;
+ // don't pull the body backward over a sprinting support ankle.
+ const balance=supportDepth==null?0:mix(old.balance??0,
+  limit(supportDepth*.15,-.065,.065)*(supportContact??1)*Math.max(.64*guard,.88*brake,.22*fwd),blend(12));
  return {
-  vx,vz,ax,az,turn,face,fwd,brake,bank,weight,compression,armLead,
+  vx,vz,ax,az,turn,face,fwd,brake,bank,weight,compression,armLead,balance,
   active,stride,spring,guard,step,left,on,across,
   pitch:pitch+stride*.026*pulse,bank,
   hipY:-dip-compression+stride*(.010+.017*spring)*(rise-.29),
@@ -41,7 +59,7 @@ export function courtMovement(prior,q){
   hipYaw:-across*(.072+.086*spring)*stride+.051*turn*active/4,
   chestYaw:across*(.108+.115*spring)*stride-.053*turn*active/4,
   sway:across*(.022+.014*guard)*active-.18*bank+weight,
-  chestShift:stride*(.028+.047*spring)+.078*fwd-.055*brake,
+  chestShift:stride*(.028+.047*spring)+.078*fwd-.055*brake+balance*.82,
   headPitch:-.73*pitch+.106*spring,
   headRoll:.65*bank,
   side:limit(side/3.4,-1,1)

@@ -1,3 +1,4 @@
+import {spinFromTravel,netImpulse,updateNet} from './ball-presentation.mjs';
 import {burningOwner} from './on-fire.mjs';
 import {ballFlames} from './ball-flames.mjs';
 import {cameraDisc,followBroadcast,cameraEye,broadcastFov} from './broadcast-camera.mjs';
@@ -175,6 +176,14 @@ export function createScene(canvas){
  let farCrowd=null;
  const humans=ROSTER.map((name,i)=>createAthlete(scene,i>=5,name.split('#')[1])),ball=makeBall(scene);
  const flames=ballFlames(T,scene);
+ const ballShadow=mesh(geom.disc,new T.MeshBasicMaterial({transparent:true,depthWrite:false,
+  map:surface(48,48,(c)=>{
+   const fill=c.createRadialGradient(24,24,1,24,24,24);
+   fill.addColorStop(0,'#0b1422ba');fill.addColorStop(.47,'#0b14224a');fill.addColorStop(1,'#0b142200');
+   c.fillStyle=fill;c.fillRect(0,0,48,48);
+  })}),scene);
+ ballShadow.rotation.x=-Math.PI/2;
+ let renderedBall=null;
  const marker=mesh(new T.RingGeometry(.29,.36,28),new T.MeshBasicMaterial({color:'#a8ff78',transparent:true,opacity:.90,side:T.DoubleSide}),scene);marker.rotation.x=-Math.PI/2;
  const roller=mesh(new T.RingGeometry(.28,.33,24),new T.MeshBasicMaterial({color:'#7ce2f5',transparent:true,opacity:.74,side:T.DoubleSide}),scene);roller.rotation.x=-Math.PI/2;
  const corner=mesh(new T.RingGeometry(.28,.33,24),new T.MeshBasicMaterial({color:'#ffcf85',transparent:true,opacity:.74,side:T.DoubleSide}),scene);corner.rotation.x=-Math.PI/2;
@@ -192,7 +201,7 @@ export function createScene(canvas){
   renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w<h?72:51;camera.updateProjectionMatrix();needsResize=true;
  }
  new ResizeObserver(resize).observe(canvas);resize();
- function reset(){focusZ=null;leadZ=0;broadcast=null;for(const h of humans){h.drawX=null;h.drawZ=null;h.yaw=null;}needsResize=true;}
+ function reset(){renderedBall=null;focusZ=null;leadZ=0;broadcast=null;for(const h of humans){h.drawX=null;h.drawZ=null;h.yaw=null;}needsResize=true;}
  function draw(g,dt,paused,prior=null,alpha=1){
   if(paused&&!needsResize&&!hoop.crowdChanged&&lastDraw===g)return;needsResize=false;hoop.crowdChanged=false;lastDraw=g;
   if(hoop.crowdClock)hoop.crowdClock.value=g.time;
@@ -250,13 +259,19 @@ export function createScene(canvas){
  const hotOwner=burningOwner(g,showcase),hot=hotOwner!==null;
  ball.material.emissive.setHex(hot?0xff4b09:0);
  ball.material.emissiveIntensity=hot?.47+.09*Math.sin(g.time*18):0;
- ball.rotation.x+=dt*(motionShot?8.4:4.1);
-  const activeNet=motionShot?.far?farNet:hoop.net, n=activeNet.geometry.attributes.position, rest=hoop.rest;
-  const t=motionShot?.scoredAt!=null?clamp((motionShot.t-motionShot.scoredAt)/.40,0,1):0;
-  for(let i=0;i<n.count;i++){n.setXYZ(i,rest[i*3],rest[i*3+1]-(motionShot?.scored?Math.sin(t*Math.PI)*.11:0),rest[i*3+2]+Math.sin(t*Math.PI)*.042);}
-  n.needsUpdate=true;
-  if(!motionShot?.far&&farNet.userData.waved){farNet.geometry.attributes.position.array.set(rest);farNet.geometry.attributes.position.needsUpdate=true;farNet.userData.waved=false;}
-  if(motionShot?.far)farNet.userData.waved=true;
+ const spin=spinFromTravel(cut||sample?.cut?null:renderedBall,ball.position,dt,!!motionShot);
+ ball.rotation.x+=spin.x;ball.rotation.z+=spin.z;
+ renderedBall=ball.visible?{x:ball.position.x,y:ball.position.y,z:ball.position.z}:null;
+ ballShadow.visible=ball.visible&&Math.abs(ball.position.x)<7.45;
+ if(ballShadow.visible){
+  const h=ball.position.y,soft=.28+Math.min(.4,h*.12);
+  ballShadow.position.set(ball.position.x,.023,ball.position.z);
+  ballShadow.scale.set(soft,soft*.75,1);
+  ballShadow.material.opacity=.64/(1+.94*h);
+ }
+ const impulse=netImpulse(motionShot);
+ updateNet(hoop.net,hoop.rest,motionShot?.far?0:impulse);
+ updateNet(farNet,hoop.rest,motionShot?.far?impulse:0);
   const pan=clamp(b.z+1.65,-3.8,5.2);
   const toX=clamp(b.x*.32,-1.9,1.7);
   const vf=g.match&&!showcase&&!angleMode?broadcastFov(camera.aspect):camera.aspect<1?72:51;

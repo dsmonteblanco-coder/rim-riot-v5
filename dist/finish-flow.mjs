@@ -40,6 +40,50 @@ export function finishSample(s,t){
   landed:t>=s.landAt,done:t>=s.endAt};
 }
 
+// Give the incoming swing the first contact. The next shoe must not
+// leave the floor before the load has transferred to that contact.
+function rimSteps(state,s,take,land,cos,sin){
+ const lead=s.hand===1?1:0;
+ const free=state.swing?.i??state.feet.findIndex(f=>f.mode==='toe'||f.y>.001);
+ const first=free<0?(s.lay?lead:state.next):free;
+ const recovery=(s.endAt-s.landAt)*.5;
+ const plan=state.feet.map((f,i)=>{
+  const side=i?1:-1,drive=i===lead;
+  // The run rig rocks the heel over a planted toe. Preserve the rendered
+  // ankle rather than dropping the toe offset when the swing is cleared.
+  const prev={...f};
+  if(state.swing?.athletic&&f.toeLead){
+   prev.x+=Math.sin(f.yaw)*f.toeLead;prev.z+=Math.cos(f.yaw)*f.toeLead;
+  }
+  // The last layup step is on the opposite foot. If that shoe is
+  // already swinging, drive the knee straight off its old contact.
+  const direct=s.lay&&drive&&first!==lead;
+  const width=side*(s.lay?.144:.181);
+  const depth=s.lay?(drive?-.19:.032):(i===first?-.081:.084);
+  const tx=s.x+take.x+width*cos+depth*sin,tz=s.z+take.z-width*sin+depth*cos;
+  const length=Math.hypot(tx-prev.x,tz-prev.z,prev.y);
+  // Set the base slightly ahead of the landing centre to catch the
+  // remaining drift, then keep both anchors still through absorption.
+  const stance=side*(s.lay?.158:.196),stagger=(drive?1:-1)*(s.lay?.091:.041);
+  return {prev,side,lead:drive,direct,tx,tz,length,
+   lx:land.x+s.ux*recovery*.66+stance*cos+stagger*sin,
+   lz:land.z+s.uz*recovery*.66-stance*sin+stagger*cos};
+ });
+ const a=plan[first],b=plan[1-first];
+ const set=s.liftAt-(s.lay?.098:.046);
+ const share=limit((a.length+.06)/(a.length+b.length+.12),.19,.78);
+ a.start=0;a.end=set*share;
+ b.start=a.end+.008;
+ b.end=b.direct?Math.min(s.liftAt,b.start+limit(b.length*.13,.108,.176)):set;
+ return plan;
+}
+// Short ramps preserve a quick sweep without a mid-step velocity spike.
+function sweep(u){
+ if(u===0||u===1)return u;
+ const r=.16;
+ return (u<r?u*u/(2*r):u>1-r?1-r-(1-u)**2/(2*r):u-r*.5)/(1-r);
+}
+
 // One support-foot schedule spans gather, flight, touch-down and recovery.
 // Retain the approach swing. Resolve each contact once rather than dragging
 // an airborne ankle back to the floor whenever jump height crosses a cutoff.
@@ -50,11 +94,10 @@ export function finishFeet(state,flow,p){
   const take=finishSample(s,s.liftAt),land=finishSample(s,s.landAt);
   const launchX=s.x+take.x,launchZ=s.z+take.z;
   const foot=state.swing?.i??state.next;
-  state.flow={id:flow,plan:state.feet.map((f,i)=>{
+  state.flow={id:flow,plan:s.lay||s.dunk?rimSteps(state,s,take,land,cos,sin):state.feet.map((f,i)=>{
    const side=i?1:-1,lead=side===s.hand;
-   const lateral=side*(s.lay?.144:.181),ahead=s.lay?(lead?-.19:.065):(lead?.100:-.09);
-   const start=s.lay?(lead?0:.21):(i===foot?0:.26);
-   const end=s.lay?(lead?.38:.80):(i===foot?.54:.86);
+   const lateral=side*.181,ahead=lead?.100:-.09;
+   const start=i===foot?0:.26,end=i===foot?.54:.86;
    return {prev:{...f},side,lead,start:start*s.liftAt,end:end*s.liftAt,
     tx:launchX+lateral*cos+ahead*sin,tz:launchZ-lateral*sin+ahead*cos,
     lx:land.x+side*.18*cos+side*.055*sin,lz:land.z-side*.18*sin+side*.055*cos};
@@ -64,18 +107,27 @@ export function finishFeet(state,flow,p){
  state.x=p.x;state.z=p.z;state.face=p.face;
  const since=t-s.liftAt,flight=ease(since/(s.landAt-s.liftAt));
  state.air=since>0&&!q.landed;state.land=q.landed?Math.max(0,.18-(t-s.landAt)):0;
+ const rim=s.lay||s.dunk;
+ if(rim&&q.landed)state.next=s.hand===1?0:1;
  for(let i=0;i<2;i++){
   const f=state.feet[i],h=state.flow.plan[i],a=h.prev;
-  const u=ease((t-h.start)/(h.end-h.start));
-  const phase=Math.sin(u*Math.PI),step=s.lay&&h.lead?ease((t-s.liftAt*.64)/(.36*s.liftAt)):0;
+  const progress=limit((t-h.start)/(h.end-h.start));
+  const u=rim?sweep(progress):ease(progress);
+  const phase=u===1?0:Math.sin(u*Math.PI);
+  const start=h.direct?h.start:s.liftAt-.09;
+  const step=s.lay&&h.lead?ease((t-start)/(s.liftAt-start)):0;
   const reach=step*(1-ease(since/.15));
   const lx=h.lx+s.x,lz=h.lz+s.z;
   f.x=mix(mix(a.x,h.tx,u),lx,flight)+sin*reach*.08;
   f.z=mix(mix(a.z,h.tz,u),lz,flight)+cos*reach*.08;
-  f.y=a.y*(1-u)+.057*phase+.108*reach;
-  f.pitch=a.pitch*(1-u)+.105*phase+.117*reach;
+  const rise=h.direct?0:rim?limit(h.length*.085,.022,.072):.057;
+  f.y=a.y*(1-u)+rise*phase+.108*reach;
+  f.pitch=a.pitch*(1-u)+(h.direct?0:.105)*phase+.117*reach;
   f.yaw=a.yaw+Math.atan2(Math.sin(s.yaw+h.side*.085-a.yaw),Math.cos(s.yaw+h.side*.085-a.yaw))*u;
-  f.mode=state.air?'air':f.y>.001?'swing':'plant';
+  if(rim)f.toeLead=0;
+  const stepping=rim?(progress>0&&progress<1)||reach>0:f.y>.001;
+  const toe=rim&&progress===0&&a.mode==='toe';
+  f.mode=state.air?'air':toe?'toe':stepping?'swing':'plant';
  }
  return state;
 }

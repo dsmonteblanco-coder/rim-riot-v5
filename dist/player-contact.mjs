@@ -122,6 +122,12 @@ export function steerAlongContact(p,opponents,tx,tz,responsive=false){
    const c=nearContact(p,d);
    if(!c)continue;
    const {nx,nz,gap}=c,into=x*nx+z*nz,tangent=Math.abs(x*nz-z*nx);
+   // Near a boundary the automatic shoulder-slip is disabled, but a
+   // deliberate retreat must still shed old closing momentum immediately.
+   if(responsive&&into<-.23&&gap<.032){
+    const incoming=p.vx*nx+p.vz*nz;
+    if(incoming>0){p.vx-=incoming*nx*.75;p.vz-=incoming*nz*.75;}
+   }
    if(into<=0||tangent<.19)continue;
    const remove=into*clip((.075-gap)/.092,0,1)*clip((tangent-.19)/(.46+.10*speed),0,1)*.94;
    x-=remove*nx;z-=remove*nz;

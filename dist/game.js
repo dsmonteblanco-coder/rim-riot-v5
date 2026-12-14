@@ -8,7 +8,7 @@ import {frameDelta,captureFrame,makeBudget,observeFrame} from './frame-flow.mjs'
 import {beginContactRep} from './contact-rep.mjs';
 import {beginChain,chainInput} from './chain-benchmark.mjs';
 import {startThumb,moveThumb,sampleThumb} from './thumb-stick.mjs';
-import {actionDock,dockOcclusion} from './touch-layout.mjs';
+import {actionDock,dockOcclusion,bindHoldEnd} from './touch-layout.mjs';
 import {beginDrill,drillInput} from './drive-benchmark.mjs';
 import {createScene} from './scene.mjs';
 import {newGame,ROSTER,STEP,clamp,tick,ballAt,say,shootingDown,shootingUp,cancelShot,readShot,quickStop,driveFinish,dribbleMove,stealBall,startDefense,startMatch,passBest,resumePeriod,releaseShootInput,switchDefender} from './rules.mjs';
@@ -168,14 +168,22 @@ addEventListener('pointermove',e=>{
  stick.style.setProperty('--y',sample.knobY+'px');
 });
 stick.addEventListener('lostpointercapture',e=>endThumb(e.pointerId));
-addEventListener('orientationchange',()=>endThumb());
+addEventListener('orientationchange',()=>{
+ endThumb();courtTap=null;
+ if(sprintFinger!==null)endSprint();
+ if(shotFinger!==null)endTouchShot(shotFinger,false);
+});
 for(const en of ['pointerup','pointercancel']){
  addEventListener(en,e=>endThumb(e.pointerId));
 }
-for(const en of ['pointerup','pointercancel','lostpointercapture']){
- sprint.addEventListener(en,e=>{if(e.pointerId===sprintFinger){sprintFinger=null;boost=false;sprint.classList.remove('down');}});
- shot.addEventListener(en,e=>{if(e.pointerId===shotFinger){shotFinger=null;shot.classList.remove('down');endHeldShot(e.pointerId,en==='pointerup');update();}});
+function endSprint(){
+ sprintFinger=null;boost=false;sprint.classList.remove('down');
 }
+function endTouchShot(id,release){
+ shotFinger=null;shot.classList.remove('down');endHeldShot(id,release);update();
+}
+bindHoldEnd(window,sprint,()=>sprintFinger,endSprint);
+bindHoldEnd(window,shot,()=>shotFinger,endTouchShot);
 sprint.addEventListener('pointerdown',e=>{if(isPlay()&&!sprint.disabled&&sprintFinger===null){e.preventDefault();sprintFinger=e.pointerId;cap(sprint,sprintFinger);boost=true;sprint.classList.add('down');}});
 shot.addEventListener('pointerdown',e=>{if(isPlay()&&!shot.disabled&&shotFinger===null){e.preventDefault();shotFinger=e.pointerId;cap(shot,e.pointerId);shot.classList.add('down');beginHeldShot(e.pointerId);update();}});
 court.addEventListener('pointerdown',e=>{
@@ -223,6 +231,7 @@ function update(){
  else if(state==='showcase')$('modelStatus').textContent=$('compareModel').getAttribute('aria-pressed')==='true'?'Comparison body · same uniform':'Mercer · benchmark body';
 
  $('closeLook').hidden=state!=='showcase'; $('athleteLook').hidden=state==='pause'||state==='period';
+ court.closest('main').dataset.possession=g.mode==='tip'||g.mode==='rebound'?'loose':g.team===0?'volt':'forge';
  const running=isPlay(),drill=g.drill,mode=g.mode,live=mode==='live', rep=mode==='rebound',br=mode==='transition'||mode==='match defense'&&g.players[g.handler].z<7,defense=g.team===1&&!rep;
  const movie=!!g.rehearsal||drill&&!drill.manual;
  court.closest('main').classList.toggle('movie',!!movie);
