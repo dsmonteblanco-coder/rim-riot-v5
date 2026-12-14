@@ -38,7 +38,7 @@ export function classifyContactFoul({defender:d,shooter:s,shot,contact=0,rangeTo
  const vertical=d.jump>.035&&d.guard>0&&closing<.58;
  if(vertical)return null;
  if(side&&(closing>(atRim?.60:.82)&&relative>.38||
-    space<.035&&load>.15&&relative>-.05))return 'shooting';
+    space<.035&&load>.15&&relative>-.05&&!shot.released))return 'shooting';
  if(late&&closing>1.02&&relative>.64)return 'shooting';
  return null;
 }
