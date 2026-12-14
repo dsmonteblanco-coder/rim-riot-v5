@@ -139,7 +139,7 @@ export function createScene(canvas){
  renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
  const scene=new T.Scene();scene.background=new T.Color('#111d2d');scene.fog=new T.Fog('#182637',21,49);
  scene.add(new T.HemisphereLight(0xc4e4ff,0x8d623d,1.60));
- const sun=new T.DirectionalLight(0xffe9cb,2.88);sun.position.set(3,7,-3);scene.add(sun);
+ const sun=new T.DirectionalLight(0xffe9d5,2.68);sun.position.set(2.8,5.3,-4);scene.add(sun);
  const rimLight=new T.DirectionalLight(0xb9f8ef,1.12);rimLight.position.set(-4,5,-6);scene.add(rimLight);
  const hoop=arena(scene),humans=[createAthlete(scene,false),createAthlete(scene,true)],ball=makeBall(scene);
  const marker=mesh(new T.RingGeometry(.32,.38,30),new T.MeshBasicMaterial({color:'#b2ff7c',transparent:true,opacity:.83,side:T.DoubleSide}),scene);marker.rotation.x=-Math.PI/2;
@@ -157,13 +157,15 @@ export function createScene(canvas){
  function setCamera(){cameraStyle=1-cameraStyle;return cameraStyle?'BASELINE':'BROADCAST';}
  function reset(){for(const h of humans){h.drawX=null;h.drawZ=null;h.yaw=null;}}
  function draw(g,dt,menu=false,inspect=false){
+  g.showcase=menu||inspect;
   if(menu||inspect){
    menuTime+=dt;
-   g.players[0].face=Math.PI+(inspect?menuTime*.69:Math.sin(menuTime*.65)*.18);
+   g.players[0].face=Math.PI;
    g.players[1].x=3.9;g.players[1].z=-2.2;
   }
   humans[1].root.visible=humans[1].shadow.visible=!g.practice&&!inspect&&!menu;
   for(let i=0;i<2;i++)if(!g.practice||i===0)poseAthlete(humans[i],g.players[i],g,i,dt,ballAt);
+  if(menu||inspect)humans[0].root.rotation.y=Math.PI+(inspect?menuTime*.57:Math.sin(menuTime*.65)*.24);
   const handler=g.players[0], t=1-Math.exp(-4.2*dt), bg=ballAt(g);
   marker.position.set(humans[0].drawX,.016,humans[0].drawZ);marker.visible=!menu&&!inspect;
   ball.visible=!menu&&!inspect; ball.position.set(bg.x,bg.y,bg.z);
