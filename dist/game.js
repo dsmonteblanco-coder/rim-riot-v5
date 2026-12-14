@@ -1,3 +1,4 @@
+import {installMenu} from './v2-menu.mjs';
 import {bindPressAction} from './press-action.mjs';
 import {beginPossessionReplay,possessionInput} from './possession-replay.mjs';
 import {hideMeterForTap} from './pump-fake.mjs';
@@ -129,6 +130,17 @@ function act(name){
 // keyboard/assistive click path, but don't double-fire pointer clicks.
 for(const [id,action] of [['finish','finish'],['dribbleMove','dribble'],['steal','steal'],['pass','pass']]){
  bindPressAction($(id),isPlay,()=>act(action));
+}
+// v2 SWIPE zone: tap = crossover, double tap = behind the back, swipe up = hesi, down = between the legs; sideways = crossover. Offense only.
+{const z=$('swipezone');let sw={id:null,x:0,y:0,t:0,lastTap:-1e9};
+ z.addEventListener('pointerdown',e=>{e.preventDefault();sw.id=e.pointerId;sw.x=e.clientX;sw.y=e.clientY;sw.t=performance.now();z.classList.add('down');cap(z,e.pointerId);});
+ const end=e=>{if(e.pointerId!==sw.id)return;sw.id=null;z.classList.remove('down');
+  if(!isPlay()||control.dataset.side!=='offense')return;
+  const dx=e.clientX-sw.x,dy=e.clientY-sw.y,d=Math.hypot(dx,dy),now=performance.now();
+  if(d<22)sw.lastTap=now-sw.lastTap<320?-1e9:now;
+  else if(now-sw.t>600)return;
+  act('dribble');};
+ z.addEventListener('pointerup',end);z.addEventListener('pointercancel',e=>{if(e.pointerId===sw.id){sw.id=null;z.classList.remove('down');}});
 }
 const cap=(node,pointer)=>{try{node.setPointerCapture(pointer);}catch{}};
 function beginHeldShot(source){
@@ -338,3 +350,5 @@ try{
  console.error('Could not start the 3D court',e);
  title('3D COURT UNAVAILABLE','Open this link directly in Safari or Chrome to try again.');
 }
+
+try { installMenu(); } catch (e) { console.warn('v2 menu', e); }

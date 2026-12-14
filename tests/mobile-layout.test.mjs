@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {touchLayout,actionDock,dockOcclusion} from '../dist/touch-layout.mjs';
 test('the only on-court action buttons are the requested touch inputs',()=>{
  const html=readFileSync(new URL('../dist/index.html',import.meta.url),'utf8');
- const area=html.match(/id="actions"[\s\S]+?<\/div>/)[0];
+ const area=html.match(/id="actions"[\s\S]+?<\/div>\s*<div id="meter"/)[0]; // round 3: the v2 SWIPE zone is a <div> inside the dock, so stop at the meter instead
  assert.deepEqual([...area.matchAll(/<button id="([^"]+)"/g)].map(m=>m[1]),
   ['sprint','pass','finish','dribbleMove','steal','shot']);
 });

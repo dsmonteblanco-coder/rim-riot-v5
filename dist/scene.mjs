@@ -11,7 +11,7 @@ import {makeCrowdCards,floorSheen} from './arena-finish.mjs';
 import {buildVoltSkin} from './volt-skin.mjs';
 import {loadRosterFaces} from './roster-faces.mjs';
 import * as T from './vendor/three.module.min.js';
-import {createAthlete,poseAthlete,setBenchmarkSkin} from './athlete.mjs';
+import {createAthlete,poseAthlete,setBenchmarkSkin} from './hooper-rig.mjs';
 import {startMovementPreview,stepMovementPreview} from './movement-preview.mjs';
 import {RIM,ballAt,clamp,mix,ROSTER} from './rules.mjs';
 

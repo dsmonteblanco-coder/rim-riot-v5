@@ -1,0 +1,19 @@
+/* Round 3: Rim Riot v2 touch layout (joystick + SHOOT, PASS, DUNK, CROSS, SPRINT, SWIPE; defense: BLOCK, STEAL, SPRINT). */
+.lab-actions.actions{display:block;width:270px;height:260px;right:calc(var(--safe-r) + 0px);bottom:calc(var(--safe-b) + 0px);pointer-events:none}
+.lab-actions.actions button,.lab-actions.actions #swipezone{position:absolute;pointer-events:auto;border-radius:50%;display:grid;place-items:center;align-content:center;padding:0;border:2px solid rgba(255,255,255,.35);color:#fff;font-weight:900;letter-spacing:.04em;text-shadow:0 1px 2px #000a;touch-action:none;user-select:none;-webkit-user-select:none}
+.lab-actions #shot{right:12px;bottom:12px;width:92px;height:92px;min-width:72px;min-height:72px;background:rgba(255,110,20,.62)}
+.lab-actions #shot b{font-size:14px}.lab-actions #shot small{font-size:7px;opacity:.85}
+.lab-actions #pass{right:114px;bottom:18px;width:70px;height:70px;background:rgba(30,140,255,.55)}
+.lab-actions #sprint{right:18px;bottom:118px;width:64px;height:64px;background:rgba(0,220,160,.5)}
+.lab-actions #dribbleMove{right:108px;bottom:108px;width:54px;height:54px;background:rgba(180,80,255,.5)}
+.lab-actions #finish{right:198px;bottom:24px;width:58px;height:58px;background:rgba(255,200,40,.5);color:#fff}
+.lab-actions #steal{right:114px;bottom:18px;width:70px;height:70px;background:rgba(255,200,0,.55);color:#fff}
+.lab-actions #swipezone{right:18px;bottom:200px;width:52px;height:44px;min-width:44px;min-height:44px;border-radius:12px;border:2px solid rgba(255,255,255,.32);background:rgba(255,255,255,.12);font-size:9px}
+.lab-actions #swipezone.down{background:rgba(255,255,255,.35)}
+.lab-actions .aux b{font-size:10px}
+.lab-actions #pass b{font-size:12px}
+.lab-actions button:disabled{opacity:.45}
+.lab-actions[data-side="defense"] #shot{background:rgba(230,40,60,.6);color:#fff}
+.lab-actions[data-side="defense"] #sprint{right:108px;bottom:108px}
+.lab-actions[data-side="defense"] #swipezone{display:none}
+@media (max-height:330px){.lab-actions.actions{transform:scale(.82);transform-origin:100% 100%}}

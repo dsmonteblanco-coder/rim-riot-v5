@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101724"><meta name="description" content="Rim Riot v5 Play Now Lab. Original 5-on-5 browser basketball with a broadcast camera and iPhone touch controls.">
-<title>Rim Riot v5 | Mercer Benchmark</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./lab.css">
+<title>Rim Riot v5 | Mercer Benchmark</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./lab.css"><link rel="stylesheet" href="./v2-controls.css"><link rel="stylesheet" href="./v2-menu.css">
 </head><body><main id="game" aria-label="Rim Riot five on five">
 <canvas id="court" aria-label="3D basketball court"></canvas>
 <header class="brand"><b>RR</b><div>RIM RIOT<small>MERCER BENCHMARK</small></div></header>
@@ -15,10 +15,11 @@
 <div id="benchTicker" class="bench-ticker" hidden><span id="benchMode">MOVING PULL-UP</span><b id="benchPhase">READY</b></div>
 <div id="stick" class="stick" aria-label="Move" hidden><i></i><em></em><span>MOVE</span></div>
 <div id="actions" class="actions lab-actions" aria-label="Basketball controls" hidden>
+<div id="swipezone" role="button" aria-label="Swipe for dribble moves"><span>SWIPE</span></div>
 <button id="sprint" class="aux" type="button"><b>SPRINT</b></button>
 <button id="pass" class="aux" type="button" hidden><b>PASS</b></button>
-<button id="finish" class="aux" type="button"><b>DUNK / LAYUP</b></button>
-<button id="dribbleMove" class="aux" type="button"><b>DRIBBLE MOVE</b></button>
+<button id="finish" class="aux" type="button"><b>DUNK</b></button>
+<button id="dribbleMove" class="aux" type="button"><b>CROSS</b></button>
 <button id="steal" class="aux" type="button" hidden><b>STEAL</b></button>
 <button id="shot" class="shot" type="button"><b>SHOOT</b><small>HOLD · RELEASE</small></button>
 </div>
