@@ -35,7 +35,7 @@ function segment(mesh,a,b,rx,rz){
 function surface(w,h,fn){
  const c=document.createElement('canvas');c.width=w;c.height=h;
  fn(c.getContext('2d'),w,h);
- const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=2;return t;
+ const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
 }
 function courtTexture(){
  return surface(1536,1344,(c,w,h)=>{
@@ -165,7 +165,8 @@ function makeBall(world){
 }
 export function createScene(canvas){
  const touch=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0;
- const renderer=new T.WebGLRenderer({canvas,antialias:!touch,powerPreference:'high-performance',alpha:false});
+ // Round 9b: MSAA on phones too (cheap on tile-based iPhone GPUs); it was off, so edges stair-stepped.
+ const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false});
  renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
  const scene=new T.Scene();scene.background=new T.Color('#111d2d');scene.fog=new T.Fog('#182637',21,49);
  // Round 9: arena image-based reflections (procedural, built once) on the players only: on the floor/crowd it
@@ -208,9 +209,11 @@ export function createScene(canvas){
  loadRosterFaces().then(install=>{for(const h of humans)install(h);needsResize=true;}).catch(e=>console.warn('Using simplified roster faces',e));
  function resize(){
   const w=canvas.clientWidth,h=canvas.clientHeight;if(w<1||h<1)return;
-  const maxPixels=touch?575000:920000;
-  const scale=[1,.85,.72,.61][quality],base=Math.min(devicePixelRatio||1,touch?1.26:1.5,Math.sqrt(maxPixels/(w*h)));
-  renderer.setPixelRatio(Math.max(.48,base*scale));
+  // Round 9b: phones rendered at 1.26x and the budget dropped to .61 of that (0.77x on a 3x iPhone: pixely).
+  // Now up to 1.75x on phones; level 1 only drops reflections, later levels shrink gently, never below 1x on phones.
+  const maxPixels=touch?1000000:920000;
+  const scale=[1,1,.86,.74][quality],base=Math.min(devicePixelRatio||1,touch?1.75:1.5,Math.sqrt(maxPixels/(w*h)));
+  renderer.setPixelRatio(Math.max(touch?Math.min(1,devicePixelRatio||1):.48,base*scale));
   renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w<h?72:51;camera.updateProjectionMatrix();needsResize=true;
  }
  new ResizeObserver(resize).observe(canvas);resize();
@@ -352,7 +355,7 @@ export function createScene(canvas){
   }
   return picked;
  }
- return {draw,resize,reset,pickTeammate,renderer,batched,setBudget(level){if(quality!==level){quality=level;setPlayerEnv(level>=2?null:envTex);resize();}},setShowcase(x){showcase=x;turntable=0;showPose='stance';walkthrough=null;compareMotion=false;needsResize=true;if(!x){reference=false;setBenchmarkSkin(humans[0],true);}},setShowPose(p){rep=null;walkthrough=null;lastMovementStage='';showPose=p;turntable=0;needsResize=true;},
+ return {draw,resize,reset,pickTeammate,renderer,batched,setBudget(level){if(quality!==level){quality=level;setPlayerEnv(level>=1?null:envTex);resize();}},setShowcase(x){showcase=x;turntable=0;showPose='stance';walkthrough=null;compareMotion=false;needsResize=true;if(!x){reference=false;setBenchmarkSkin(humans[0],true);}},setShowPose(p){rep=null;walkthrough=null;lastMovementStage='';showPose=p;turntable=0;needsResize=true;},
  toggleMovementCompare(){compareMotion=!compareMotion;walkthrough=null;rep=null;lastMovementStage='';return compareMotion;},get movementStage(){return lastMovementStage;},
  compareBase(){if(!humans[0].skin)return null;reference=!reference;setBenchmarkSkin(humans[0],!reference);needsResize=true;return reference;},
  get benchmark(){return humans[0].skin?.triangles??0;},toggleCamera(){angleMode=1-angleMode;broadcast=null;needsResize=true;return angleMode?'BASELINE':'BROADCAST';},screenAxes(){

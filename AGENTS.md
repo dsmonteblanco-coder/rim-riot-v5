@@ -85,3 +85,9 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - fps (844x390 DPR3, 4x CPU, swiftshader): before 3.4-4.0 idle / 3.4-3.9 moving. After, lite (the iPhone path): 3.3-3.4 / 3.2-3.4, about 10% lower. After, full desktop path: 2.1-2.2 (env 2.1 vs 2.8-3.0 without).
 - Tests 218/218. CF test md5 matched. Screens: /workspace/rim-riot-notes/round9/{before,after}-{faces,full,game,game2}.png, after-faces-lite.png, viewer9.html. Not pushed.
 - Left: braids/locs/twists need new hair meshes (or v2's procedural cornrow shader). No bloom/AO (fps). Jersey numbers render as a dark patch on the chest in close-up (existing). Lite path is still ~10% under the old fps.
+
+## Round 9b: phone sharpness ("Looks pixely", Dec 14 2026)
+- Cause: on phones the renderer capped at 1.26x and MSAA was off. The auto budget then stepped to .61 of that within ~3 s (frames over 34 ms) and only recovered at 42+ fps, which phones never hit, so it stayed at 0.77x on a 3x iPhone. WebKit iPhone 13 emulation: canvas 576x262 for a 750x342 CSS view.
+- Fix: scene.mjs: antialias on for touch; phone cap 1.75x (maxPixels 1.0M); budget scales [1,1,.86,.74]; level 1 only drops player reflections (cut other costs first); phone floor 1x. Canvas textures anisotropy 4. frame-flow.mjs observeFrame: also recovers when frames are steady at 30 fps (<8% slow) after N good seconds; hysteresis doubles N (3 -> 24 s) each time a recovery bounces back down.
+- Result (same emulation): canvas 971x442 (1.29x) at level 3, vs 576x262 before (2.85x the pixels), with MSAA. Emulator fps 13.0 -> 11.9 (software WebKit, not representative of a real iPhone GPU).
+- Tests: frame-flow 5/5, full 218/218. CF test md5 matched. Screens: /workspace/rim-riot-notes/round9b/{before,after}-{full,zoom}.png, compare-zoom.png. Not pushed.

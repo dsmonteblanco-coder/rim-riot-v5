@@ -42,9 +42,13 @@ export function observeFrame(s,ms){
  if(ms<24)s.fast++;
  if(s.elapsed<1050)return false;
  const before=s.level;
- if(s.slow/s.count>.31){s.good=0;s.level=Math.min(3,s.level+1);}
- else if(s.fast/s.count>.86){if(++s.good>=5){s.level=Math.max(0,s.level-1);s.good=0;}}
- else s.good=0;
+ // Round 9b: also recover once frames are steady at ~30 fps again (not only at 42+ fps, which phones never hit, so
+ // the resolution stayed at its lowest). Hysteresis: each recovery that bounces back down doubles the wait (3 -> 24 s).
+ s.wait??=3;s.recent??=0;
+ const slow=s.slow/s.count>.31,fast=s.fast/s.count>.86,steady=s.slow/s.count<.08;
+ if(slow){if(s.recent>0)s.wait=Math.min(24,s.wait*2);s.recent=0;s.good=0;s.level=Math.min(3,s.level+1);}
+ else if(fast||steady){if(s.recent>0)s.recent--;if(++s.good>=(fast?5:s.wait)&&s.level>0){s.level--;s.good=0;s.recent=3;}else if(s.level===0)s.good=Math.min(s.good,5);}
+ else{s.good=0;if(s.recent>0)s.recent--;}
  s.elapsed=0;s.count=0;s.slow=0;s.fast=0;
  return before!==s.level;
 }
