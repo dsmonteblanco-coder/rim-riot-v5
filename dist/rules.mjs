@@ -1,3 +1,5 @@
+// Round 8: player jumps keep their apex but run on real gravity (13.6*JUMP_TIME^2 = 9.81 m/s2): jumper ~.46 s, dunk ~.87 s hang.
+const JUMP_TIME=Math.sqrt(9.81/13.6);
 import {reboundRoles,reboundDestination} from './rebound-spacing.mjs';
 import {PIVOT_SETTLE,pivotPlan,pivotStep} from './pivot-foot.mjs';
 import {FAKE_RELOAD,TAP_SHOOT_SECONDS,pumpShape} from './pump-fake.mjs';
@@ -1156,7 +1158,7 @@ export function tick(g,dt,input={x:0,z:0,boost:false}){
   p.cross=Math.max(0,p.cross-dt);p.guard=Math.max(0,p.guard-dt);p.follow=Math.max(0,p.follow-dt);p.steal=Math.max(0,p.steal-dt);
   if(p.moveShot)advanceMovingShot(p,dt);
   else if(p.finishFlow)advanceFinish(p,dt);
-  else if(p.jump>0){p.jump=Math.max(0,p.jump+p.vy*dt);p.vy-=13.6*dt;if(!p.jump)p.vy=0;}
+  else if(p.jump>0){const jd=dt*JUMP_TIME;p.jump=Math.max(0,p.jump+p.vy*jd);p.vy-=13.6*jd;if(!p.jump)p.vy=0;}
  }
  if(g.match?.freeThrows){freeThrowTick(g,dt);return;}
  if(g.mode==='tip'){tipTick(g,dt);return;}

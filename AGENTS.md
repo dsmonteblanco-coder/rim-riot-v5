@@ -65,3 +65,14 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - fps (844x390 DPR3, 4x CPU, swiftshader; box ran ~3 fps this session): before 2.4-3.7, after 2.5-3.4, within noise. No perf gain this round.
 - Tests 218/218. CF test md5 matched. Screens: /workspace/rim-riot-notes/round7/{before,after,cmp}-{dribble,defense,shot,follow,land}.png, game-sprint.png. Viewer: round7/viewer7.html (copy into dist to use; not deployed). Not pushed.
 
+
+## Round 8: crossed arms + movement physics (Dec 14 2026)
+- Cause of crossed arms: the source clips themselves (not armfix, build or stance; ?armfix=0/?build=0 changed nothing). idle folds both hands 32-35 cm past the body midline, slide_l/slide_r cross one hand 37 cm, run crosses the right hand 31 cm, walk/run/sprint elbows flex 140-157 deg.
+- Fix (hooper-rig.mjs armsAndFeet): procedural arm layer over the clip for idle, walk/run/sprint and defense (aim upper arm + forearm in world, weight blended in/out at 10/s). Idle: relaxed hang (~25 deg elbow). Defense/slides: ready hands out and forward. Locomotion: counter-swing driven by the thigh phase (left arm with right leg), amp walk/run/sprint .35/.55/.72 rad, elbow .35/1.3/1.35 rad, never crossing the midline. Off when on-ball, shooting, airborne or crossing over. ?arms=0 disables.
+- Foot sliding: playback = ground speed / clip foot speed measured at load (window.__gait: walk .78, run 2.79, sprint 4.25, slides 1.97 m/s); old fixed divisors (1.6/3.6/5.6, slides 1.6) skated 1.5-3x.
+- Grounding: lowest foot (ankle or toe vs its standing height) pinned to the floor while grounded (25/s filter). Removes the run clip floating 12 cm and the slide's two-feet-off-the-floor hop. ?ground=0 disables.
+- Turn rate: visual yaw now 14/s with a 12 rad/s cap (was 37/s snap). Gameplay facing unchanged.
+- Jumps (rules.mjs): same apex, real gravity via time scale sqrt(9.81/13.6): jumper hang .39 -> .46 s, layup .50 -> .59 s, dunk .74 -> .87 s (reference footage: ~.5 / ~.8 s).
+- Audited, unchanged: acceleration/decel already has momentum in v5's sim, plus round 6's brake/plant lean; player-to-player contacts already solved by player-contact.mjs (support radii), and the in-game screenshot shows no clipping.
+- Tests: no test covers the rig, so the targeted check was the pose viewer screenshots + gait/arm measurements; full suite 218/218. In-game smoke: no page errors. CF test md5 matched. Screens: /workspace/rim-riot-notes/round8/{before,after}-{idle,guard,walk,run,sprint,defense,dribble,shot,land}.png, grid-before.png, grid-after.png, game-sprint.png, game-cut.png. Not pushed.
+

@@ -22,6 +22,7 @@ export const hooperReady = (() => {
     await rl.loadAsync('./assets/v2/hooper_bb.glb').then(y => applyBb(g.scene, y, clips)).catch(e => console.warn('bb retarget', e));
     // Round 7: keep only rotations (+ Hips.position) so the athletic bone proportions below are not overwritten.
     for (const c of Object.values(clips)) c.tracks = c.tracks.filter(t => t.name.endsWith('.quaternion') || t.name === 'mixamorigHips.position');
+    measureGait(g.scene, clips);
     return lib;
   }).catch(e => { console.warn('hooper load failed', e); return null; });
 })();
@@ -119,7 +120,9 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     const teleport = a.drawX == null || Math.hypot(p.x - a.drawX, p.z - a.drawZ) > 1.3;
     const f = teleport ? 1 : 1 - Math.exp(-37 * dt);
     a.drawX = (a.drawX ?? p.x) + (p.x - (a.drawX ?? p.x)) * f; a.drawZ = (a.drawZ ?? p.z) + (p.z - (a.drawZ ?? p.z)) * f;
-    const y0 = a.yaw ?? p.face; a.yaw = y0 + Math.atan2(Math.sin(p.face - y0), Math.cos(p.face - y0)) * f;
+    const y0 = a.yaw ?? p.face, dy = Math.atan2(Math.sin(p.face - y0), Math.cos(p.face - y0));
+    // Round 8: body turns at a human rate (~0.07 s time constant, max 12 rad/s) instead of snapping at 37/s.
+    a.yaw = teleport ? p.face : y0 + cl(dy * (1 - Math.exp(-14 * dt)), -12 * dt, 12 * dt);
     a.root.position.set(a.drawX, p.jump, a.drawZ); a.root.rotation.y = a.yaw;
     if (a.shadow) { a.shadow.position.set(a.drawX, .012, a.drawZ); a.shadow.material.opacity = 1 / (1 + 1.5 * p.jump); }
   }
@@ -158,7 +161,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     const vr0 = (p.vx || 0) * cy0 - (p.vz || 0) * sy0;
     if (Math.abs(vr0) > .25) h.slideR = vr0 > 0;
     want = h.slideR && has('slide_r') ? 'slide_r' : 'slide_l';
-    h.sliding = Math.max(.35, Math.min(1.5, Math.abs(vr0) / 1.6));
+    h.sliding = 1; h.slideV = Math.abs(vr0);
   }
   else if (speed > 4.6) want = 'sprint';
   else if (speed > 2.2) want = 'run';
@@ -172,8 +175,10 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   play(h, want, .16);
   const cur = h.current;
   if (cur) {
-    if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = Math.max(.7, Math.min(1.6, speed / (want === 'walk' ? 1.6 : want === 'run' ? 3.6 : 5.6)));
-    else cur.timeScale = sliding ? h.sliding : 1;
+    // Round 8: playback = ground speed / the clip's own foot speed (measured at load), so planted feet don't skate.
+    const v0 = GAIT[want];
+    if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = cl(speed / v0, .55, 2.6);
+    else cur.timeScale = sliding ? cl(h.slideV / v0, .35, 2.2) : 1;
   }
   // three's mixer skips writing a bone whose track value did not change, so undo last frame's layers first
   if (h.st) { const s = h.st; for (let k = 0; k < s.lb.length; k++) s.lb[k].quaternion.copy(s.lq[k]); s.hips.position.copy(s.hp); }
@@ -192,6 +197,8 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   }
   stance(h, bend, dt);
   lean(h, a, p, g, dt, speed, sliding, !!act || p.jump > .05 || p.cross > .02 || h.current?.getClip().name.startsWith('bb_'));
+  const armMode = act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
+  armsAndFeet(h, a, p, dt, armMode);
   // bone-scale reset: clips never carry scale, but keep every bone at its bind scale.
   for (const b of h.bones) if (b.scale.x !== 1 || b.scale.y !== 1 || b.scale.z !== 1) b.scale.set(1, 1, 1);
   // v2 v4d4 fix: renormalize bone rotations so non-unit quaternions can't inflate limbs.
@@ -311,4 +318,79 @@ function followThrough(h, act, want) {
     s.ft.w = since < .45 ? 1 : Math.max(0, 1 - (since - .45) / .2);
   }
   const f = s.ft; for (let k = 0; k < s.arms.length; k++) s.arms[k].quaternion.slerp(f.q[k], f.w);
+}
+
+// Round 8: crossed-arm fix + grounded feet.
+// The source idle, slide and run clips fold the forearms across the chest (hands 30-37 cm past the
+// body midline). For idle, walk/run/sprint and defense the arms are now posed procedurally on top of
+// the clip: relaxed hang at rest, ready hands on defense, and a gait-synced swing (each arm opposite its
+// leg) that never crosses the midline. Then the lowest foot is pinned to the floor while grounded
+// (removes the floating run and the slide's two-feet-off-the-floor hop).
+const GAIT = { walk: 1.0, run: 3.0, sprint: 4.3, slide_l: 2.1, slide_r: 2.1 };
+function measureGait(scene, clips) {
+  try {
+    const m = scene, mixer = new T.AnimationMixer(m), B = {}; m.traverse(o => { if (o.isBone) B[o.name] = o; });
+    const W = o => o.getWorldPosition(new T.Vector3());
+    for (const n of Object.keys(GAIT)) {
+      const c = clips[n]; if (!c) continue; const act = mixer.clipAction(c); act.play();
+      const N = 80, fr = [];
+      for (let k = 0; k <= N; k++) { mixer.setTime(c.duration * k / N); m.updateMatrixWorld(true); fr.push([W(B.mixamorigLeftFoot), W(B.mixamorigRightFoot)]); }
+      let lo = 9; for (const f of fr) lo = Math.min(lo, f[0].y, f[1].y);
+      let sum = 0, cnt = 0; const lat = /slide/.test(n);
+      for (let k = 1; k <= N; k++) for (let j = 0; j < 2; j++) { const a = fr[k - 1][j], b = fr[k][j]; if (b.y < lo + .03 && a.y < lo + .03) { sum += Math.abs(lat ? b.x - a.x : b.z - a.z) / (c.duration / N); cnt++; } }
+      if (cnt > 4 && sum / cnt > .3) GAIT[n] = sum / cnt;
+      act.stop(); mixer.uncacheAction(c);
+    }
+    m.updateMatrixWorld(true);
+  } catch (e) { console.warn('gait measure', e); }
+  if (typeof window !== 'undefined') window.__gait = { ...GAIT };
+}
+const _v = new T.Vector3(), _v2 = new T.Vector3(), _v3 = new T.Vector3(), _q3 = new T.Quaternion(), _q4 = new T.Quaternion(), _qa = new T.Quaternion();
+const nv = (x, y, z) => new T.Vector3(x, y, z).normalize();
+function aim(bone, from, to, dir, w) {
+  // rotate bone (in world) so (to - from) points along dir, by weight w
+  const c = _v.subVectors(to.getWorldPosition(_v2), from.getWorldPosition(_v3)).normalize();
+  _q3.setFromUnitVectors(c, dir); if (w < 1) _q3.slerp(_qa.identity(), 1 - w);
+  bone.parent.getWorldQuaternion(_q4);
+  bone.quaternion.premultiply(_q4).premultiply(_q3).premultiply(_q4.invert());
+  bone.updateMatrixWorld(true);
+}
+function armsAndFeet(h, a, p, dt, mode) {
+  const s = h.st; if (!s) return;
+  let A = s.armRig;
+  if (!A) {
+    const by = n => h.bones.find(o => o.name === 'mixamorig' + n);
+    A = s.armRig = { sides: [['Left', 1], ['Right', -1]].map(([n, sg]) => ({ sg, sh: by(n + 'Arm'), el: by(n + 'ForeArm'), hd: by(n + 'Hand'), hip: by((sg > 0 ? 'Right' : 'Left') + 'UpLeg'), kn: by((sg > 0 ? 'Right' : 'Left') + 'Leg'), up: new T.Vector3(0, -1, 0), fo: new T.Vector3(0, -1, 0) })),
+      feet: ['LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase'].map(by), w: 0, gy: 0, fb: null };
+  }
+  h.model.position.y = 0; h.model.updateMatrixWorld(true);
+  if (!A.fb) { const iy = 1 / (a.root.scale.y || 1); A.fb = A.feet.map(f => f ? f.getWorldPosition(_v).y - a.root.position.y : 0); A.lo0 = Math.min(...A.fb); }
+  const k = 1 - Math.exp(-(mode === 'idle' || mode === 'guard' ? 12 : 30) * dt);
+  A.w += ((mode ? 1 : 0) - A.w) * (1 - Math.exp(-10 * dt));
+  if (A.w > .01 && !/[?&]arms=0/.test(location.search)) {
+    const yaw = a.yaw ?? 0, fx = Math.sin(yaw), fz = Math.cos(yaw), lx = Math.cos(yaw), lz = -Math.sin(yaw); // world forward / model +X
+    const amp = { walk: .35, run: .55, sprint: .72 }[mode] || 0, flex = { walk: .35, run: 1.3, sprint: 1.35 }[mode] || 0;
+    // gait phase: how far the right thigh is ahead of the left (antisymmetric, so the arms always counter-swing)
+    let ph = 0;
+    if (amp) { const t0 = A.sides[0], t1 = A.sides[1]; const fwd = S => S.hip && S.kn ? (_v.subVectors(S.kn.getWorldPosition(_v2), S.hip.getWorldPosition(_v3)), (_v.x * fx + _v.z * fz) / Math.max(.1, _v.length())) : 0; ph = cl((fwd(t0) - fwd(t1)) / .7, -1, 1); }
+    for (const S of A.sides) {
+      if (!S.sh || !S.el || !S.hd) continue;
+      const sg = S.sg; let U, F;
+      if (mode === 'guard') { U = nv(.5 * sg, -.78, .32); F = nv(.28 * sg, .05, .95); }
+      else if (amp) {
+        const t = amp * ph * sg; // left arm (sg 1) goes forward with the right leg
+        U = nv(.14 * sg, -Math.cos(t), Math.sin(t)); F = nv(.03 * sg, -Math.cos(t + flex), Math.sin(t + flex));
+      } else { U = nv(.17 * sg, -1, .06); F = nv(.09 * sg, -.9, .4); }
+      if (mode) { S.up.lerp(U, k).normalize(); S.fo.lerp(F, k).normalize(); }
+      // model frame (+X = left side, +Z = forward) -> world
+      const toW = v => new T.Vector3(v.x * lx + v.z * fx, v.y, v.x * lz + v.z * fz).normalize();
+      aim(S.sh, S.sh, S.el, toW(S.up), A.w);
+      aim(S.el, S.el, S.hd, toW(S.fo), A.w);
+    }
+  }
+  // pin the lowest foot to the floor while grounded (world floor y = 0; the root carries p.jump)
+  let lo = 9; for (let i = 0; i < 4; i++) if (A.feet[i]) lo = Math.min(lo, A.feet[i].getWorldPosition(_v).y - a.root.position.y - A.fb[i] + A.lo0);
+  const tgt = p.jump <= .05 && !/[?&]ground=0/.test(location.search) ? A.lo0 - lo : 0;
+  A.gy += (tgt - A.gy) * (1 - Math.exp(-25 * dt));
+  h.model.position.y = A.gy / (a.root.scale.y || 1) / (h.model.scale.y || 1) * (h.model.scale.y || 1);
 }
