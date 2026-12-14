@@ -30,12 +30,16 @@ function tipFraming(g,aspect){
 }
 export function cameraDisc(g,ball,aspect){
  if(g.mode==='tip')return tipFraming(g,aspect);
- const ft=g.match.freeThrows,inbound=g.match.inbound,p=g.players[g.handler],dir=g.team===1?1:-1;
- const sideRim=inbound?(inbound.spot.z>COURT_MIRROR/2?COURT_MIRROR+5.25:-5.25):
+ const ft=g.match.freeThrows,inbound=g.match.inbound,p=g.players[g.handler];let dir=g.team===1?1:-1;
+ // Free throws: both teams shoot at the end the offense is attacking, so pick
+ // that rim from the ball, not from g.team (team 0 shoots at the far rim too).
+ const ftRim=ft?(p.z>COURT_MIRROR/2?COURT_MIRROR+5.25:-5.25):null;
+ const sideRim=ft?ftRim:inbound?(inbound.spot.z>COURT_MIRROR/2?COURT_MIRROR+5.25:-5.25):
   g.flight?(g.flight.far?COURT_MIRROR+5.25:-5.25):g.team===1?COURT_MIRROR+5.25:-5.25;
  // A held ball changes sides and height twice during a pump fake. Frame
  // the player, not the wrist. A pass, loose ball or shot immediately gets
  // the original ball-follow treatment.
+ if(ft)dir=ftRim>COURT_MIRROR/2?1:-1;
  const held=g.players.length===10&&!ft&&!inbound&&!g.flight&&!g.pass&&!g.loose&&
   (g.mode==='live'||g.mode==='match defense');
  const pass=g.pass?.kind==='team'?g.pass:null,recipient=pass?g.players[pass.to]:null;
@@ -94,6 +98,10 @@ export function cameraDisc(g,ball,aspect){
    const d=g.players[i],weight=curve((3.25-Math.hypot(d.x-p.x,d.z-p.z))/1.25);
    if(weight>0)anchors.push({x:d.x,y:0,z:d.z,weight},{x:d.x,y:2.90,z:d.z,weight});
   }
+ }
+ if(!ft&&!inbound&&g.mode==='match defense'){
+  const rimZ=sideRim, inward=rimZ>COURT_MIRROR/2?-1:1;
+  if((look.z-rimZ)*inward<2.6)look.z=rimZ+inward*2.6;
  }
  const fov=broadcastFov(aspect),tan=Math.tan(fov*Math.PI/360);
  let dist=ft?7.95:mix(aspect<.92?7.72:8.06,aspect<.92?9.05:10.60,widen);

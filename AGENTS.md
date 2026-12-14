@@ -18,3 +18,13 @@ Measured with tools/soak-match.mjs-style simulated games (scripted player on Vol
 All 218 tests pass.
 
 Not changed: camera, labels, movement, status text. Reach-in fouls from STEAL spam are still open.
+
+## Round 2: camera (on balance-v43, Dec 14 2026)
+dist/broadcast-camera.mjs:
+- Free throws: the camera picked the rim from g.team, so Volt (team 0) free throws at the far
+  rim were framed on the other end. The camera pulled back across the court, tilted, and showed a
+  dark band. The free-throw rim and direction now come from the free-throw shooter position.
+- Baseline defense: in match defense, the look point now stays at least 2.6 m toward midcourt from
+  the rim, so the baseline crowd no longer crowds the view.
+- The joystick is hidden during free throws on purpose (tests/mobile-layout.test.mjs requires it), so it was left as is.
+All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
