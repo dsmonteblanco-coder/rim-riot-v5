@@ -149,21 +149,30 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     if (has(xo)) { want = xo; scrub = Math.max(0, Math.min(1, 1 - p.cross / CROSS_T)) * h.actions[xo].getClip().duration; }
     else want = p.hand < 0 ? 'dribble_l' : 'dribble';
   }
-  else if (g.team !== team && (p.guard > .05 || speed > .6) && speed < 3.4) want = 'slide_l';
+  else if (g.team !== team && (p.guard > .05 || speed > .6) && speed < 3.4) {
+    // Round 6: shuffle toward the side we are travelling (v2's rule: velS >= 0 -> slide_r), with hysteresis.
+    const sy0 = Math.sin(a.yaw ?? p.face), cy0 = Math.cos(a.yaw ?? p.face);
+    const vr0 = (p.vx || 0) * cy0 - (p.vz || 0) * sy0;
+    if (Math.abs(vr0) > .25) h.slideR = vr0 > 0;
+    want = h.slideR && has('slide_r') ? 'slide_r' : 'slide_l';
+    h.sliding = Math.max(.35, Math.min(1.5, Math.abs(vr0) / 1.6));
+  }
   else if (speed > 4.6) want = 'sprint';
   else if (speed > 2.2) want = 'run';
   else if (speed > .35) want = onBall ? (p.hand < 0 && has('dribble_l') ? 'dribble_l' : 'dribble') : 'walk';
   else if (onBall) want = p.hand < 0 && has('dribble_l') ? 'dribble_l' : 'dribble';
   if (h.landT > 0) { h.landT -= dt; if (h.wasAir && p.jump <= .05) { want = 'land'; } }
   h.wasAir = p.jump > .08;
+  const sliding = want === 'slide_l' || want === 'slide_r';
   play(h, want, .16);
   const cur = h.current;
   if (cur) {
     if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = Math.max(.7, Math.min(1.6, speed / (want === 'walk' ? 1.6 : want === 'run' ? 3.6 : 5.6)));
-    else cur.timeScale = 1;
+    else cur.timeScale = sliding ? h.sliding : 1;
   }
   if (scrub != null && h.current) { h.current.time = Math.max(0, Math.min(scrub, h.current.getClip().duration)); h.mixer.update(0); }
   else h.mixer.update(Math.min(dt, .05));
+  lean(h, a, p, g, dt, speed, sliding, !!act || p.jump > .05 || p.cross > .02 || h.current?.getClip().name.startsWith('bb_'));
   // bone-scale reset: clips never carry scale, but keep every bone at its bind scale.
   for (const b of h.bones) if (b.scale.x !== 1 || b.scale.y !== 1 || b.scale.z !== 1) b.scale.set(1, 1, 1);
   // v2 v4d4 fix: renormalize bone rotations so non-unit quaternions can't inflate limbs.
@@ -175,3 +184,54 @@ export { setBenchmarkSkin } from './athlete.mjs';
 const origCreate = createAthlete;
 let counter = 0;
 export function createAthleteIndexed(scene, away, number) { const a = origCreate(scene, away, number); return a; }
+
+// Round 6: athletic movement layer. Small model-root tilt plus a spine bend on top of whatever clip is
+// playing: forward lean scaled by speed, lean into accel/brakes/turns, a short plant on stops and
+// reversals, and a low shuffle stance for defensive slides. No assets, a few multiplies per player.
+const _q = new T.Quaternion(), _q2 = new T.Quaternion();
+const cl = (x, lo, hi) => x < lo ? lo : x > hi ? hi : x;
+function lean(h, a, p, g, dt, speed, sliding, busy) {
+  if (!(dt > 0)) return;
+  let f = h.fx;
+  if (!f) {
+    // spine bones and their pitch (model X) / roll (model Z) axes in the parent's frame, taken once
+    f = h.fx = { px: p.vx || 0, pz: p.vz || 0, ax: 0, az: 0, pitch: 0, roll: 0, crouch: 0, plant: 0, hx: 0, hz: 0, hs: 0, sp: [] };
+    h.model.updateMatrixWorld(true);
+    const mq = h.model.getWorldQuaternion(_q2).invert();
+    for (const n of ['mixamorigSpine1', 'mixamorigSpine2']) {
+      const b = h.bones.find(o => o.name === n); if (!b || !b.parent) continue;
+      const pq = b.parent.getWorldQuaternion(_q).premultiply(mq).invert();
+      f.sp.push({ b, x: new T.Vector3(1, 0, 0).applyQuaternion(pq), z: new T.Vector3(0, 0, 1).applyQuaternion(pq) });
+    }
+  }
+  const vx = p.vx || 0, vz = p.vz || 0, yaw = a.yaw ?? p.face, sy = Math.sin(yaw), cy = Math.cos(yaw);
+  const k = 1 - Math.exp(-12 * dt);
+  f.ax += (cl((vx - f.px) / dt, -16, 16) - f.ax) * k; f.az += (cl((vz - f.pz) / dt, -16, 16) - f.az) * k;
+  const vf = vx * sy + vz * cy, vr = vx * cy - vz * sy, af = f.ax * sy + f.az * cy, ar = f.ax * cy - f.az * sy;
+  f.plant *= Math.exp(-dt / .22);
+  // plant: a quick stop or a reversal at speed
+  if (speed > 1 && f.hs > 2.6 && (vx * f.hx + vz * f.hz) / speed < -.2) f.plant = 1;
+  else if (speed < .8 && f.hs > 3.2) f.plant = Math.max(f.plant, .8);
+  if (speed > 2.2) { f.hx = vx / speed; f.hz = vz / speed; }
+  f.hs += (speed - f.hs) * (speed > f.hs ? 1 : 1 - Math.exp(-5 * dt)); // fast attack, slow release
+  f.px = vx; f.pz = vz;
+  let pitch = 0, roll = 0, crouch = 0;
+  if (!busy) {
+    pitch = cl(.05 * Math.max(0, vf - 2), 0, .22) + cl(.011 * af, -.14, .1);
+    roll = cl(.011 * ar * cl(speed / 4, .3, 1), -.14, .14);
+    crouch = f.plant * .16;
+    if (sliding) { crouch += .12; pitch = -.03; roll = cl(.025 * vr, -.07, .07); }
+  }
+  const k2 = 1 - Math.exp(-(busy ? 20 : 13) * dt);
+  f.pitch += (pitch - f.pitch) * k2; f.roll += (roll - f.roll) * k2; f.crouch += (crouch - f.crouch) * k2;
+  // 55% of the tilt on the root, the rest bends the spine (pitch forward = +X, roll toward +X = -Z)
+  h.model.userData.fx = f; h.model.userData.slide = sliding ? (h.slideR ? 'R' : 'L') : '';
+  h.model.rotation.set(f.pitch * .55, 0, -f.roll * .55);
+  const bp = f.pitch * .45 + f.crouch, br = f.roll * .45;
+  if (bp > .004 || bp < -.004 || br > .004 || br < -.004) for (const s of f.sp) {
+    _q.setFromAxisAngle(s.x, bp * .5); s.b.quaternion.premultiply(_q);
+    if (br) { _q.setFromAxisAngle(s.z, -br * .5); s.b.quaternion.premultiply(_q); }
+  }
+}
+
+export function hooperDebug() { return dressed.map(d => d.model.userData); }

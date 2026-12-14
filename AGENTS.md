@@ -46,3 +46,12 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - Labels: title "Rim Riot v5"; header small "5-ON-5 BASKETBALL"; kicker "V5 · 5-ON-5"; court floor/scoreboard "PLAY NOW LAB" textures in scene.mjs -> "5-ON-5" / "RIM RIOT".
 - Favicon: dist/favicon.svg (original basketball) + dist/apple-touch-icon.png (180px), linked in index.html.
 - Period-break/end overlays use chosen team abbrs via teamLabels() from v2-menu.mjs (same as scoreboard). Tests: no test asserted these strings. 218/218. CF test md5 ok.
+
+## Round 6: movement polish (Dec 14 2026)
+- dist/hooper-rig.mjs only: new lean() layer after the mixer update. Root tilt (55%) + Spine1/Spine2 bend (45%), axes taken once from the bind pose; layered on the clips, no assets. Armfix, bone-scale reset and quaternion normalize unchanged and still run after it.
+- Sprint lean: forward pitch = .05 rad per m/s above 2 m/s of forward speed, max .22 rad (~13 deg).
+- Cuts/brakes: smoothed accel (clamped 16 m/s2) leans into it (back when braking, sideways into sharp turns, max ~8 deg); a "plant" (spine crouch, .22 s decay) fires on a reversal at speed (heading dot < -.2) or a quick stop from >3.2 m/s.
+- Defensive slides: slide_r vs slide_l picked from lateral velocity in the facing frame (v2's rule: velS>=0 -> slide_r), hysteresis .25 m/s, timeScale = lateral speed/1.6 (.35-1.5), low stance (+.12 rad crouch).
+- Skipped while shooting, jumping, crossing over or on bb_ clips. Debug: hooperDebug() exported for QA.
+- fps A/B, 844x390 DPR3 swiftshader 4x throttle, same box, before/after back to back: 3.1-3.6 vs 3.5-3.7 idle, 3.3-3.6 vs 3.6-3.7 holding sprint (no regression). The box was loaded by other work (load avg ~6.5/8), so absolute fps was ~3.5, not the ~8.8 of round 4.
+- Tests: targeted 23/23, then full 218/218. CF test md5 matched. Screenshots: /workspace/rim-riot-notes/round6/{sprint,slide,cut}.png. Not pushed.
