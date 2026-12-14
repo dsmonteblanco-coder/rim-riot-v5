@@ -91,3 +91,16 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - Fix: scene.mjs: antialias on for touch; phone cap 1.75x (maxPixels 1.0M); budget scales [1,1,.86,.74]; level 1 only drops player reflections (cut other costs first); phone floor 1x. Canvas textures anisotropy 4. frame-flow.mjs observeFrame: also recovers when frames are steady at 30 fps (<8% slow) after N good seconds; hysteresis doubles N (3 -> 24 s) each time a recovery bounces back down.
 - Result (same emulation): canvas 971x442 (1.29x) at level 3, vs 576x262 before (2.85x the pixels), with MSAA. Emulator fps 13.0 -> 11.9 (software WebKit, not representative of a real iPhone GPU).
 - Tests: frame-flow 5/5, full 218/218. CF test md5 matched. Screens: /workspace/rim-riot-notes/round9b/{before,after}-{full,zoom}.png, compare-zoom.png. Not pushed.
+
+## Round 9c: ball in the hands + contest arms (Dec 14 2026, from David's iPhone video)
+- hooper-rig.mjs ballContact (visual only; the sim ball is unchanged):
+  - Holds, inbounds, free-throw setup, catches and rebounds: 2-bone IK drives both palms to the ball's sides. For the holder, the drawn ball is the midpoint of the palms.
+  - Dribbles: the ball is kept at least .30 m to the side and .16 m in front (no clipping through the thigh), and the ball hand reaches to its top (.62-1.02 m).
+  - Shot/layup/dunk clips: the ball is pinned to the hands until release.
+  - scene.mjs blends the drawn ball back to the sim path over ~.1 s after release or a pass. ?ballhand=0 disables.
+- Contest jumps: a new 'contest' arm mode (both arms up and apart) replaces the 'jump' clip arms that crossed into the head.
+- QA: playNowQA.snapshot().ball gives the projected ball screen position (used for zoomed in-game crops).
+- Cache: CF serves modules with max-age=0, must-revalidate, so there is no stale-module problem and no cache-busting is needed.
+- Ball shadow already exists (scene.mjs ballShadow, in bounds only); unchanged.
+- Not done this round: free-throw arm blend snap, off-ball jitter, an fps pass, a re-check of foot skating on the phone path (the round 8 code runs on all paths; no phone-specific branch).
+- Screens: /workspace/rim-riot-notes/round9b/ball-compare.png (top before, bottom after), {before,after}-b*-z.png zoomed in-game crops (WebKit iPhone 13 landscape, DPR 3).

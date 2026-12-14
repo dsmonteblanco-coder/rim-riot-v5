@@ -197,7 +197,7 @@ export function createScene(canvas){
    c.fillStyle=fill;c.fillRect(0,0,48,48);
   })}),scene);
  ballShadow.rotation.x=-Math.PI/2;
- let renderedBall=null;
+ let renderedBall=null;const ballCarry={x:0,y:0,z:0,w:0};
  const marker=mesh(new T.RingGeometry(.29,.36,28),new T.MeshBasicMaterial({color:'#a8ff78',transparent:true,opacity:.90,side:T.DoubleSide}),scene);marker.rotation.x=-Math.PI/2;
  const roller=mesh(new T.RingGeometry(.28,.33,24),new T.MeshBasicMaterial({color:'#7ce2f5',transparent:true,opacity:.74,side:T.DoubleSide}),scene);roller.rotation.x=-Math.PI/2;
  const corner=mesh(new T.RingGeometry(.28,.33,24),new T.MeshBasicMaterial({color:'#ffcf85',transparent:true,opacity:.74,side:T.DoubleSide}),scene);corner.rotation.x=-Math.PI/2;
@@ -270,7 +270,13 @@ export function createScene(canvas){
   roller.position.set(humans[1].drawX,.017,humans[1].drawZ);
   corner.position.set(humans[2].drawX,.017,humans[2].drawZ);
   roller.visible=corner.visible=!showcase&&g.screen!==null&&g.team===0&&g.mode!=='over';
-  if(!showcase)ball.position.set(b.x,b.y,b.z);
+  if(!showcase){
+   // Round 9c: draw the ball in the hands (hooper-rig ballOverride); blend out over ~.1 s after release/pass.
+   let ov=null;for(let i=0;i<10;i++)if(humans[i].ballOverride){ov=humans[i].ballOverride;break;}
+   const bc=ballCarry;
+   if(ov){bc.w=Math.min(1,bc.w+dt/.1);const x=mix(b.x+bc.x,ov.x,bc.w),y=mix(b.y+bc.y,ov.y,bc.w),z=mix(b.z+bc.z,ov.z,bc.w);bc.x=x-b.x;bc.y=y-b.y;bc.z=z-b.z;ball.position.set(x,y,z);}
+   else{bc.w=0;const k=Math.exp(-dt/.09);bc.x*=k;bc.y*=k;bc.z*=k;ball.position.set(b.x+bc.x,Math.max(.123,b.y+bc.y),b.z+bc.z);}
+  }
  const motionShot=g.flight??g.match?.freeThrows?.flight;
  const hotOwner=burningOwner(g,showcase),hot=hotOwner!==null;
  ball.material.emissive.setHex(hot?0xff4b09:0);
@@ -355,7 +361,7 @@ export function createScene(canvas){
   }
   return picked;
  }
- return {draw,resize,reset,pickTeammate,renderer,batched,setBudget(level){if(quality!==level){quality=level;setPlayerEnv(level>=1?null:envTex);resize();}},setShowcase(x){showcase=x;turntable=0;showPose='stance';walkthrough=null;compareMotion=false;needsResize=true;if(!x){reference=false;setBenchmarkSkin(humans[0],true);}},setShowPose(p){rep=null;walkthrough=null;lastMovementStage='';showPose=p;turntable=0;needsResize=true;},
+ return {qaBall(){const v=ball.position.clone().project(camera);return {x:(v.x+1)/2,y:(1-v.y)/2,vis:ball.visible};},draw,resize,reset,pickTeammate,renderer,batched,setBudget(level){if(quality!==level){quality=level;setPlayerEnv(level>=1?null:envTex);resize();}},setShowcase(x){showcase=x;turntable=0;showPose='stance';walkthrough=null;compareMotion=false;needsResize=true;if(!x){reference=false;setBenchmarkSkin(humans[0],true);}},setShowPose(p){rep=null;walkthrough=null;lastMovementStage='';showPose=p;turntable=0;needsResize=true;},
  toggleMovementCompare(){compareMotion=!compareMotion;walkthrough=null;rep=null;lastMovementStage='';return compareMotion;},get movementStage(){return lastMovementStage;},
  compareBase(){if(!humans[0].skin)return null;reference=!reference;setBenchmarkSkin(humans[0],!reference);needsResize=true;return reference;},
  get benchmark(){return humans[0].skin?.triangles??0;},toggleCamera(){angleMode=1-angleMode;broadcast=null;needsResize=true;return angleMode?'BASELINE':'BROADCAST';},screenAxes(){

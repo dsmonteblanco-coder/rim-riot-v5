@@ -344,7 +344,7 @@ try{
  requestAnimationFrame(frame);
  if(new URLSearchParams(location.search).has('qa'))window.playNowQA={snapshot:()=>({
   mode:g.mode,audioPlayed,coverage:g.coverage,handler:g.handler,team:g.team,user:g.user,changes:g.match?.changes??0,score:g.score,screen:g.screen,events:g.events.slice(-20),currentMessage,roster:g.players.length,period:g.period?.n??null,gameClock:g.period?.left??null,inbound:g.match?.inbound?{passer:g.match.inbound.passer,receiver:g.match.inbound.to,spot:g.match.inbound.spot,inFlight:!!g.match.inbound.release}:null,
-  drawCalls:view.renderer.info.render.calls,triangles:view.renderer.info.render.triangles,benchmark:view.benchmark,phase:g.rehearsal?.phase??g.drill?.stage??null
+  ball:view.qaBall?.(),drawCalls:view.renderer.info.render.calls,triangles:view.renderer.info.render.triangles,benchmark:view.benchmark,phase:g.rehearsal?.phase??g.drill?.stage??null
  })};
 }catch(e){
  console.error('Could not start the 3D court',e);

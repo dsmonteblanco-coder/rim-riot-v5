@@ -201,8 +201,9 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   }
   stance(h, bend, dt);
   lean(h, a, p, g, dt, speed, sliding, !!act || p.jump > .05 || p.cross > .02 || h.current?.getClip().name.startsWith('bb_'));
-  const armMode = act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
+  const armMode = !act && p.jump > .05 && g.team !== team ? 'contest' : act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
   armsAndFeet(h, a, p, dt, armMode);
+  ballContact(h, a, p, g, i, team, act, ballAt, dt);
   // bone-scale reset: clips never carry scale, but keep every bone at its bind scale.
   for (const b of h.bones) if (b.scale.x !== 1 || b.scale.y !== 1 || b.scale.z !== 1) b.scale.set(1, 1, 1);
   // v2 v4d4 fix: renormalize bone rotations so non-unit quaternions can't inflate limbs.
@@ -380,7 +381,8 @@ function armsAndFeet(h, a, p, dt, mode) {
     for (const S of A.sides) {
       if (!S.sh || !S.el || !S.hd) continue;
       const sg = S.sg; let U, F;
-      if (mode === 'guard') { U = nv(.5 * sg, -.78, .32); F = nv(.28 * sg, .05, .95); }
+      if (mode === 'contest') { U = nv(.22 * sg, 1, .12); F = nv(.12 * sg, 1, .2); } // round 9c: contest = both arms up, apart (no crossing into the head)
+      else if (mode === 'guard') { U = nv(.5 * sg, -.78, .32); F = nv(.28 * sg, .05, .95); }
       else if (amp) {
         const t = amp * ph * sg; // left arm (sg 1) goes forward with the right leg
         U = nv(.14 * sg, -Math.cos(t), Math.sin(t)); F = nv(.03 * sg, -Math.cos(t + flex), Math.sin(t + flex));
@@ -470,4 +472,74 @@ const ENV = { tex: null };
 export function setPlayerEnv(tex) {
   if (ENV.tex === tex) return; ENV.tex = tex;
   for (const d of dressed) d.model.traverse(o => { if (o.isMesh && o.material?.isMeshStandardMaterial) { o.material.envMap = tex; o.material.needsUpdate = true; } });
+}
+
+// Round 9c: ball <-> hand contact. The sim places the ball at fixed offsets from the player; the hooper's hands are
+// elsewhere. Now (visual only): holds, catches, rebounds and inbounds drive both arms to the ball with 2-bone IK;
+// dribbles move the ball hand to the top of the ball and keep the ball outside the legs; during shot clips the ball is
+// pinned to the hands until release. a.ballOverride gives scene.mjs the ball position to draw this frame.
+const BR = .123, _s = new T.Vector3(), _e = new T.Vector3(), _h = new T.Vector3(), _t = new T.Vector3(), _p = new T.Vector3(), _d = new T.Vector3();
+function holderOf(g) {
+  if (g.flight || g.loose || g.match?.tip) return -1;
+  const ft = g.match?.freeThrows; if (ft) return ft.flight ? -1 : ft.shooter;
+  const ib = g.match?.inbound; if (ib) return ib.release ? -1 : ib.passer;
+  if (g.pass) return -1; return g.handler ?? -1;
+}
+function ikArm(S, target, pole, w) {
+  // two-bone IK: shoulder S.sh, elbow S.el, hand S.hd (palm offset ignored: target is the wrist goal)
+  S.sh.getWorldPosition(_s); S.el.getWorldPosition(_e); S.hd.getWorldPosition(_h);
+  const L1 = _s.distanceTo(_e), L2 = _e.distanceTo(_h);
+  _d.subVectors(target, _s); const dist = cl(_d.length(), .05, (L1 + L2) * .999); _d.normalize();
+  const ca = cl((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
+  _p.copy(pole).addScaledVector(_d, -pole.dot(_d)).normalize();
+  const elbow = _t.copy(_s).addScaledVector(_d, L1 * ca).addScaledVector(_p, L1 * Math.sqrt(1 - ca * ca));
+  aim(S.sh, S.sh, S.el, _e.subVectors(elbow, _s).normalize().clone(), w);
+  S.el.getWorldPosition(_e);
+  aim(S.el, S.el, S.hd, _h.subVectors(target, _e).normalize().clone(), w);
+}
+function palmOffset(S) { // wrist -> palm centre (toward the middle knuckle), world
+  const m = S.mid || S.hd; return m.getWorldPosition(new T.Vector3()).sub(S.hd.getWorldPosition(new T.Vector3())).multiplyScalar(.7);
+}
+function ballContact(h, a, p, g, i, team, act, ballAt, dt) {
+  a.ballOverride = null;
+  const A = h.st?.armRig; if (!A || typeof ballAt !== 'function' || /[?&]ballhand=0/.test(location.search)) return;
+  const holder = holderOf(g);
+  const recv = (g.pass && g.pass.to === i) || (g.loose && p.jump > .02) || (g.loose && !g.flight);
+  if (holder !== i && !recv) { h.reachW = 0; return; }
+  const b0 = ballAt(g); if (!b0) return;
+  const ball = new T.Vector3(b0.x, b0.y, b0.z);
+  h.model.updateMatrixWorld(true);
+  for (const S of A.sides) S.mid ??= h.bones.find(o => o.name === 'mixamorig' + (S.sg > 0 ? 'Left' : 'Right') + 'HandMiddle1');
+  const yaw = a.yaw ?? 0, fx = Math.sin(yaw), fz = Math.cos(yaw), lx = Math.cos(yaw), lz = -Math.sin(yaw);
+  const rx = a.root.position.x, ry = a.root.position.y, rz = a.root.position.z;
+  const side = (ball.x - rx) * lx + (ball.z - rz) * lz, front = (ball.x - rx) * fx + (ball.z - rz) * fz;
+  const clipName = h.current?.getClip().name || '';
+  if (holder === i && clipName.startsWith('bb_') && act && !act.released && clipName !== 'bb_xo' && clipName !== 'bb_xo_l') {
+    // shot / layup / dunk: ball sits on the hands until release
+    const pL = A.sides[0].mid.getWorldPosition(new T.Vector3()), pR = A.sides[1].mid.getWorldPosition(new T.Vector3());
+    let c;
+    if (pL.distanceTo(pR) < .3) c = pL.add(pR).multiplyScalar(.5).add(new T.Vector3(fx, .6, fz).multiplyScalar(.07));
+    else { const S = pL.y > pR.y ? A.sides[0] : A.sides[1], m = pL.y > pR.y ? pL : pR; c = m.add(m.clone().sub(S.el.getWorldPosition(new T.Vector3())).normalize().multiplyScalar(BR * .85)); }
+    a.ballOverride = c; return;
+  }
+  const pole = sg => new T.Vector3(.75 * sg * lx - .3 * fx, -.6, .75 * sg * lz - .3 * fz).normalize();
+  if (holder === i && ball.y < ry + .82 && !act) {
+    // dribble: keep the ball outside the hip/thigh, hand meets the top of the ball
+    const sg = side >= 0 ? 1 : -1, S = sg > 0 ? A.sides[0] : A.sides[1];
+    const sd = sg * Math.max(Math.abs(side), .3), fr = Math.max(front, .16);
+    ball.set(rx + lx * sd + fx * fr, ball.y, rz + lz * sd + fz * fr);
+    const top = _t.set(ball.x, cl(ball.y + BR + .02, ry + .62, ry + 1.02), ball.z).clone().sub(palmOffset(S));
+    ikArm(S, top, pole(sg), 1);
+    a.ballOverride = ball; return;
+  }
+  // hold / catch / rebound / inbound / free-throw setup: both palms on the sides of the ball
+  const d = ball.distanceTo(_t.set(rx, ry + 1.2, rz));
+  const w = holder === i ? 1 : cl((1.7 - d) / 1.1, 0, 1);
+  h.reachW = (h.reachW || 0) + (w - (h.reachW || 0)) * (1 - Math.exp(-14 * dt));
+  if (h.reachW < .02) return;
+  for (const S of A.sides) {
+    const goal = ball.clone().add(new T.Vector3(lx, 0, lz).multiplyScalar(S.sg * (BR + .015))).sub(palmOffset(S));
+    ikArm(S, goal, pole(S.sg), h.reachW);
+  }
+  if (holder === i) { const pL = A.sides[0].mid.getWorldPosition(new T.Vector3()), pR = A.sides[1].mid.getWorldPosition(new T.Vector3()); a.ballOverride = pL.add(pR).multiplyScalar(.5); }
 }
