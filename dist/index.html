@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101724"><meta name="description" content="Rim Riot v5 Play Now Lab. Private Mercer drive-stop-jumper study and on-court basketball playtest.">
+<title>Rim Riot v5 | Mercer Benchmark</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./lab.css">
+</head><body><main id="game" aria-label="Rim Riot five on five">
+<canvas id="court" aria-label="3D basketball court"></canvas>
+<header class="brand"><b>RR</b><div>RIM RIOT<small>MERCER BENCHMARK</small></div></header>
+<div class="score" aria-label="Score"><div class="team teal">VOLT <strong id="home">0</strong><small id="foulsHome" hidden></small></div><div class="gameinfo"><b id="modeLabel">5 ON 5</b><strong id="gameClock" aria-label="Game clock" hidden>3:00</strong><span id="clock">24</span></div><div class="team clay"><strong id="away">0</strong><small id="foulsAway" hidden></small> FORGE</div></div>
+<nav class="top"><button id="camera" aria-label="Change camera">CAM</button><button id="slowMo" aria-label="Half-speed replay" aria-pressed="false" hidden>½×</button><button id="pause" aria-label="Pause">Ⅱ</button></nav>
+<button id="closeLook" class="athlete-close" hidden>BACK TO LAB</button>
+ <aside id="modelTools" class="model-tools" aria-label="Mercer motion preview" hidden>
+ <strong>MERCER #03 · BENCHMARK</strong><span id="modelStatus" role="status">New body · current uniform</span>
+ <div class="model-buttons"><button data-pose="stance" aria-pressed="true">Turntable</button><button data-pose="run" aria-pressed="false">Sprint &amp; Cut</button><button data-pose="defense" aria-pressed="false">Defensive Slide</button><button data-pose="dribble" aria-pressed="false">Dribble</button><button data-pose="shot" aria-pressed="false">Jumper</button><button data-pose="layup" aria-pressed="false">Layup</button><button data-pose="dunk" aria-pressed="false">Dunk</button><button id="modelSlow" aria-label="Half-speed motion preview" aria-pressed="false">½×</button><button id="compareMovement" hidden aria-pressed="false">Compare Touch Fix build</button><button id="compareModel" aria-pressed="false">Compare base body</button></div></aside>
+<div class="status"><span id="player">MERCER #03</span><b id="cue">ATTACK</b></div>
+<div id="benchTicker" class="bench-ticker" hidden><span id="benchMode">MOVING PULL-UP</span><b id="benchPhase">READY</b></div>
+<div id="stick" class="stick" aria-label="Move" hidden><i></i><em></em><span>MOVE</span></div>
+<div id="actions" class="actions lab-actions" aria-label="Basketball controls" hidden>
+<button id="sprint" class="aux" type="button"><b>SPRINT</b></button>
+<button id="pass" class="aux" type="button" hidden><b>PASS</b></button>
+<button id="finish" class="aux" type="button"><b>DUNK / LAYUP</b></button>
+<button id="dribbleMove" class="aux" type="button"><b>DRIBBLE MOVE</b></button>
+<button id="steal" class="aux" type="button" hidden><b>STEAL</b></button>
+<button id="shot" class="shot" type="button"><b>SHOOT</b><small>HOLD · RELEASE</small></button>
+</div>
+<div id="meter" class="meter" aria-label="Shot timing meter" hidden><span>RELEASE IN GREEN</span><div class="track"><i id="window"></i><b id="fill"></b><em id="needle"></em></div></div>
+<div class="keyhelp">WASD MOVE <i></i> SPACE SHOOT / BLOCK <i></i> V FINISH <i></i> F MOVE / STEAL <i></i> SHIFT SPRINT · P PASS</div>
+<div id="overlay" class="overlay"><section class="sheet" aria-labelledby="title">
+<div class="kicker"><i></i> RIM RIOT <span>V5 · GAME CHECK</span></div>
+<h1 id="title">PLAY NOW</h1>
+<p id="lead">Four quarters of 5-on-5. Aim the left stick and tap Pass.</p>
+<div class="menubtns"><button class="primary" id="primary" disabled>LOADING COURT</button><button class="secondary" id="restart" hidden>MENU</button></div>
+<ul class="quarter-report" id="quarterReport" aria-label="Points by period, Volt then Forge" hidden></ul>
+<label id="lengthRow" class="length-row" for="gameLength">Quarter length <select id="gameLength"><option value="180">3 minutes</option><option value="720">12 minutes</option></select></label>
+<details id="training" class="training"><summary>Practice &amp; settings</summary>
+<div class="menubtns bench-start"><button class="secondary" id="watchChain" disabled>WATCH ONE DRIVE</button><button class="secondary" id="watchDrive" disabled>WATCH NEW PULL-UP</button><button class="secondary" id="tryDrive" disabled>PULL-UP PRACTICE</button><button class="secondary" id="watchLegacy" disabled>WATCH PREVIOUS STOP</button></div>
+<div class="coverage" id="coverage" role="group" aria-label="Defensive coverage"><button data-mode="drop" aria-pressed="true">BIG DROPS</button><button data-mode="show" aria-pressed="false">BIG SHOWS</button><button data-mode="tag" aria-pressed="false">CORNER HELPS</button></div>
+<label id="miss"><input id="forceMiss" type="checkbox"> Force first miss to test rebounds</label>
+<div class="menubtns"><button class="secondary" id="defenseRep" disabled>DEFENSE REP</button><button class="secondary" id="contactRep" disabled>CONTACT PRACTICE</button><button class="secondary" id="possessionReplay" disabled>WATCH FULL POSSESSION</button><button id="athleteLook" class="athlete-look" disabled>VIEW MERCER #03</button></div>
+<div class="thumb-guide">Aim the left stick toward a teammate and tap Pass. Center the stick for an automatic pass. Tap Shoot to fake, then use the stick to pivot. Hold and release Shoot for a shot. Tap a teammate on defense to switch.</div>
+</details>
+<div class="orientation">TURN SIDEWAYS FOR THE BROADCAST VIEW</div>
+</section></div><noscript>This game needs JavaScript.</noscript>
+</main><script type="module" src="./game.js"></script></body></html>

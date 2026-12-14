@@ -1,0 +1,331 @@
+import {bindPressAction} from './press-action.mjs';
+import {beginPossessionReplay,possessionInput} from './possession-replay.mjs';
+import {hideMeterForTap} from './pump-fake.mjs';
+import {armFireAudio,playFireAudio} from './on-fire-audio.mjs';
+import {showShotMeter,bonus} from './foul-rules.mjs';
+import {periodLabel,clockLabel} from './game-clock.mjs';
+import {frameDelta,captureFrame,makeBudget,observeFrame} from './frame-flow.mjs';
+import {beginContactRep} from './contact-rep.mjs';
+import {beginChain,chainInput} from './chain-benchmark.mjs';
+import {startThumb,moveThumb,sampleThumb} from './thumb-stick.mjs';
+import {actionDock,dockOcclusion} from './touch-layout.mjs';
+import {beginDrill,drillInput} from './drive-benchmark.mjs';
+import {createScene} from './scene.mjs';
+import {newGame,ROSTER,STEP,clamp,tick,ballAt,say,shootingDown,shootingUp,cancelShot,readShot,quickStop,driveFinish,dribbleMove,stealBall,startDefense,startMatch,passBest,resumePeriod,releaseShootInput,switchDefender} from './rules.mjs';
+const $=id=>document.getElementById(id);
+const court=$('court'),menu=$('overlay'),main=$('primary'),restart=$('restart'),control=$('actions'),stick=$('stick'),shot=$('shot'),sprint=$('sprint');
+const keys=new Set(),label=shot.querySelector('b'),hint=shot.querySelector('small');
+let heldShot=null,showPose='stance',previousBody=false;
+let slow=false,courtTap=null,previous=null,lastFire=0,audioPlayed=0;
+const budget=makeBudget();
+let g=newGame(),view=null,state='menu',coverage='drop',thumb=null,sprintFinger=null,shotFinger=null,boost=false,last=0,carry=0,drawn=0,lastCall=0,currentMessage='';
+function title(t,sub){$('title').textContent=t;$('lead').textContent=sub;}
+function clear(){
+ courtTap=null;keys.clear();endThumb();sprintFinger=null;shotFinger=null;boost=false;
+ shot.classList.remove('down');sprint.classList.remove('down');
+ if(heldShot){cancelShot(g,heldShot.charge);heldShot=null;}
+}
+function menuState(kind){
+ view?.setShowcase(false);
+ clear();state=kind;menu.hidden=false;
+ const continuing=kind==='pause'||kind==='period';
+ const report=$('quarterReport');report.hidden=!(g.period&&(kind==='period'||kind==='over'));
+ if(!report.hidden){report.textContent='';let a=[0,0];for(const row of g.period.lines){
+  const b=document.createElement('li');b.textContent=periodLabel(row.number)+'  '+(row.score[0]-a[0])+'–'+(row.score[1]-a[1]);report.append(b);a=row.score;
+ }}
+ $('training').hidden=continuing||kind==='over';
+ for(const id of ['defenseRep','contactRep','possessionReplay','coverage','miss','watchChain','watchDrive','tryDrive','watchLegacy','lengthRow'])$(id).hidden=continuing;
+ restart.hidden=kind!=='pause'&&!(kind==='over'&&g.period);
+ restart.textContent='MENU';
+ if(kind==='pause'){title('PAUSED','Resume or start another possession.');main.textContent='RESUME';}
+ else if(kind==='period'){
+  title(g.last,'VOLT '+g.score[0]+' · FORGE '+g.score[1]);
+  main.textContent='START '+periodLabel(g.period.n+1);
+ }
+ else if(kind==='over'){
+  title(g.last,g.feedback?.sub||'Change the defense and run it again.');
+  main.textContent=g.period?'PLAY AGAIN':'RUN IT AGAIN';
+ }
+ else{title('PLAY NOW','Four quarters of 5-on-5. Aim the left stick and tap Pass.');main.textContent='PLAY 5 ON 5';}
+ update();
+}
+function start(drill=null,defense=false){
+ view?.setShowcase(false);
+ slow=false;$('slowMo').setAttribute('aria-pressed','false');
+ clear();lastFire=0;audioPlayed=0;armFireAudio();g=newGame(coverage,drill?false:$('forceMiss').checked,drill&&drill!=='manual'?()=>.45:Math.random);if(defense)startDefense(g);else if(drill==='possession')beginPossessionReplay(g);else if(drill==='contact')beginContactRep(g);else if(!drill)startMatch(g,{seconds:Number($('gameLength').value)});if(drill==='chain'){beginChain(g);say(g,'ONE CONTINUOUS DRIVE','Watch the hand change, gather, finish and first recovery step.');}else if(drill&&!['contact','possession'].includes(drill)){beginDrill(g,drill==='manual',drill==='legacy');say(g,drill==='manual'?'YOUR REP':drill==='legacy'?'PREVIOUS STOP':'MOVING PULL-UP',drill==='manual'?'Hold Shoot while driving to gather through the stop.':drill==='legacy'?'Brake first, then gather.':'Gather while the feet are still planting.');}view.reset();carry=0;previous=null;state='play';lastCall=0;menu.hidden=true;update();
+}
+function pause(){if(state==='showcase'){view?.setShowcase(false);menuState('menu');return;}if(state==='play')menuState('pause');else if(state==='pause'){state='play';menu.hidden=true;last=0;carry=0;update();}}
+main.addEventListener('click',()=>{
+ if(state==='pause'){pause();return;}
+ if(state==='period'){
+  if(!resumePeriod(g))return;
+  state='play';last=0;carry=0;previous=null;view.reset();menu.hidden=true;update();return;
+ }
+ start(state==='over'&&g.rehearsal?'possession':null);
+});
+$('defenseRep').addEventListener('click',()=>start(null,true));
+$('contactRep').addEventListener('click',()=>start('contact'));
+$('possessionReplay').addEventListener('click',()=>start('possession'));
+$('watchChain').addEventListener('click',()=>start('chain'));
+$('watchDrive').addEventListener('click',()=>start('auto'));
+$('tryDrive').addEventListener('click',()=>start('manual'));
+$('watchLegacy').addEventListener('click',()=>start('legacy'));
+restart.addEventListener('click',()=>menuState('menu'));
+$('athleteLook').addEventListener('click',()=>{
+ if(!view)return;
+ state='showcase';menu.hidden=true;view.setShowcase(true);showPose='run';view.setShowPose(showPose);previousBody=false;slow=false;$('modelSlow').setAttribute('aria-pressed','false');
+ $('modelStatus').textContent='Mercer · benchmark body';
+ $('compareModel').setAttribute('aria-pressed','false');
+ $('compareMovement').setAttribute('aria-pressed','false');
+ for(const el of $('modelTools').querySelectorAll('[data-pose]'))el.setAttribute('aria-pressed',String(el.dataset.pose===showPose));
+ update();
+});
+$('closeLook').addEventListener('click',()=>{view.setShowcase(false);menuState('menu');});
+$('compareModel').addEventListener('click',()=>{
+ if(state!=='showcase')return;
+ const prev=view.compareBase();
+ $('modelStatus').textContent=prev===null?'Model loading…':prev?'Comparison body · same uniform':'Mercer · benchmark body';
+ $('compareModel').setAttribute('aria-pressed',String(!!prev));
+});
+$('compareMovement').addEventListener('click',()=>{
+ if(state!=='showcase')return;
+ previousBody=view.toggleMovementCompare();
+ $('compareMovement').setAttribute('aria-pressed',String(previousBody));
+ update();
+});
+$('modelSlow').addEventListener('click',()=>{if(state==='showcase'){slow=!slow;$('modelSlow').setAttribute('aria-pressed',String(slow));}});
+for(const b of $('modelTools').querySelectorAll('[data-pose]'))b.addEventListener('click',()=>{
+ if(state!=='showcase')return;
+ view.setShowPose(showPose=b.dataset.pose);update();
+ for(const x of $('modelTools').querySelectorAll('[data-pose]'))x.setAttribute('aria-pressed',String(x===b));
+});
+
+$('pause').addEventListener('click',pause);
+$('slowMo').addEventListener('click',()=>{slow=!slow;$('slowMo').setAttribute('aria-pressed',String(slow));});
+$('camera').addEventListener('click',()=>say(g,view.toggleCamera(),'CAMERA'));
+for(const b of $('coverage').querySelectorAll('button')){
+ b.addEventListener('click',()=>{
+  coverage=b.dataset.mode;
+  for(const q of $('coverage').querySelectorAll('button'))q.setAttribute('aria-pressed',String(q===b));
+ });
+}
+const actionViewport=window.visualViewport;
+function placeActionDock(){
+ const {bottom,right}=dockOcclusion(document.getElementById('game').getBoundingClientRect(),actionViewport);
+ control.style.setProperty('--dock-bottom',bottom+'px');
+ control.style.setProperty('--dock-right',right+'px');
+}
+actionViewport?.addEventListener('resize',placeActionDock);
+actionViewport?.addEventListener('scroll',placeActionDock);
+addEventListener('resize',placeActionDock);
+placeActionDock();
+const isPlay=()=>state==='play';
+function act(name){
+ if(!isPlay())return;
+ if(name==='finish')driveFinish(g);else if(name==='dribble')dribbleMove(g);else if(name==='steal')stealBall(g);else if(name==='pass')passBest(g,getInput(true));
+ update();
+}
+// Discrete actions use the state on press, not finger-up. Keep a
+// keyboard/assistive click path, but don't double-fire pointer clicks.
+for(const [id,action] of [['finish','finish'],['dribbleMove','dribble'],['steal','steal'],['pass','pass']]){
+ bindPressAction($(id),isPlay,()=>act(action));
+}
+const cap=(node,pointer)=>{try{node.setPointerCapture(pointer);}catch{}};
+function beginHeldShot(source){
+ const before=g.charge;
+ shootingDown(g,'jumper');
+ // Block/rebound buttons act immediately; they never own a later shot.
+ if(g.charge&&g.charge!==before)heldShot={source,charge:g.charge,at:performance.now()};
+}
+function endHeldShot(source,release){
+ if(!heldShot||heldShot.source!==source)return;
+ const {charge:c,at}=heldShot;heldShot=null;
+ if(g.charge!==c)return;
+ if(release)releaseShootInput(g,(performance.now()-at)/1000,c);else cancelShot(g,c);
+}
+
+function endThumb(pointer=null){
+ if(!thumb||(pointer!==null&&thumb.pointer!==pointer))return;
+ const id=thumb.pointer;thumb=null;
+ if(stick.hasPointerCapture(id))stick.releasePointerCapture(id);
+ stick.style.setProperty('--x','0px');stick.style.setProperty('--y','0px');
+ stick.classList.remove('engaged');
+}
+stick.addEventListener('pointerdown',e=>{
+ if(!isPlay()||thumb||e.button!==0)return;
+ e.preventDefault();
+ thumb=startThumb(e.pointerId,e.clientX,e.clientY,stick.getBoundingClientRect().width);
+ cap(stick,e.pointerId);
+ stick.classList.add('engaged');
+});
+addEventListener('pointermove',e=>{
+ if(!thumb||e.pointerId!==thumb.pointer)return;
+ const samples=e.getCoalescedEvents?.();
+ const tip=samples?.at(-1)??e;
+ const sample=moveThumb(thumb,e.pointerId,tip.clientX,tip.clientY);
+ if(!sample)return;
+ stick.style.setProperty('--x',sample.knobX+'px');
+ stick.style.setProperty('--y',sample.knobY+'px');
+});
+stick.addEventListener('lostpointercapture',e=>endThumb(e.pointerId));
+addEventListener('orientationchange',()=>endThumb());
+for(const en of ['pointerup','pointercancel']){
+ addEventListener(en,e=>endThumb(e.pointerId));
+}
+for(const en of ['pointerup','pointercancel','lostpointercapture']){
+ sprint.addEventListener(en,e=>{if(e.pointerId===sprintFinger){sprintFinger=null;boost=false;sprint.classList.remove('down');}});
+ shot.addEventListener(en,e=>{if(e.pointerId===shotFinger){shotFinger=null;shot.classList.remove('down');endHeldShot(e.pointerId,en==='pointerup');update();}});
+}
+sprint.addEventListener('pointerdown',e=>{if(isPlay()&&!sprint.disabled&&sprintFinger===null){e.preventDefault();sprintFinger=e.pointerId;cap(sprint,sprintFinger);boost=true;sprint.classList.add('down');}});
+shot.addEventListener('pointerdown',e=>{if(isPlay()&&!shot.disabled&&shotFinger===null){e.preventDefault();shotFinger=e.pointerId;cap(shot,e.pointerId);shot.classList.add('down');beginHeldShot(e.pointerId);update();}});
+court.addEventListener('pointerdown',e=>{
+ if(!isPlay()||!g.match||e.button!==0||g.team!==1||!['match defense','shot','team pass','rebound'].includes(g.mode))return;
+ courtTap={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now()};
+});
+court.addEventListener('pointerup',e=>{
+ const hit=courtTap;if(!hit||hit.id!==e.pointerId)return;
+ courtTap=null;
+ if(!isPlay()||performance.now()-hit.t>420||Math.hypot(hit.x-e.clientX,hit.y-e.clientY)>16)return;
+ const receiver=view.pickTeammate(g,e.clientX,e.clientY);
+ if(receiver!==null&&switchDefender(g,receiver))update();
+});
+court.addEventListener('pointercancel',()=>{courtTap=null;});
+const valid=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowLeft','ArrowDown','ArrowRight','ShiftLeft','ShiftRight','KeyV','KeyF','KeyP','Space','Escape','KeyC']);
+addEventListener('keydown',e=>{
+ if(!valid.has(e.code))return;
+ if(e.code==='Escape'&&(state==='play'||state==='pause'||state==='showcase')){e.preventDefault();if(!e.repeat)pause();return;}
+ if(!isPlay())return;
+ armFireAudio();e.preventDefault();if(e.repeat)return;keys.add(e.code);
+ if(e.code==='KeyV')act('finish');if(e.code==='KeyF')act(g.team===1?'steal':'dribble');
+ if(e.code==='KeyP')act('pass');
+ if(e.code==='KeyC')say(g,view.toggleCamera(),'CAMERA');
+ if(e.code==='Space'){beginHeldShot('keyboard');update();}
+});
+addEventListener('keyup',e=>{const had=keys.delete(e.code);if(had&&e.code==='Space'&&isPlay()){endHeldShot('keyboard',true);update();}});
+addEventListener('blur',()=>{if(isPlay())clear();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&isPlay())menuState('pause');last=0;});
+const on=(...c)=>Number(c.some(k=>keys.has(k)));
+function getInput(aim=false){
+ const [sx,sy]=sampleThumb(thumb,aim);
+ const px=sx+on('KeyD','ArrowRight')-on('KeyA','ArrowLeft'),py=sy+on('KeyS','ArrowDown')-on('KeyW','ArrowUp'),n=Math.max(1,Math.hypot(px,py));
+ const {r,f}=view.screenAxes();
+ return {x:(px*r.x-py*f.x)/n,z:(px*r.z-py*f.z)/n,boost:boost||on('ShiftLeft','ShiftRight')>0,thumb:!!thumb&&!aim};
+}
+function update(){
+ $('modelTools').hidden=state!=='showcase';
+ const checkMotion=state==='showcase'&&['run','dribble','defense'].includes(showPose);
+ const checkDefense=checkMotion&&showPose==='defense';
+ const checkShot=state==='showcase'&&['shot','layup','dunk'].includes(showPose);
+ $('compareMovement').hidden=!(checkMotion||checkShot);$('compareModel').hidden=checkMotion||checkShot;
+ $('compareMovement').textContent=checkDefense?'Compare Capture Sync build':checkShot?'Compare Courtside Motion build':'Compare previous sprint & cut';
+ if(checkMotion)$('modelStatus').textContent=(checkDefense?(previousBody?'Capture Sync build':'Defensive Footwork'):(previousBody?'Previous sprint & cut':'Foot Plant & Cut'))+' · '+(view?.movementStage||'GET SET');
+ else if(checkShot)$('modelStatus').textContent=previousBody?'Courtside Motion · previous finish':'Capture Sync · Mercer finish';
+ else if(state==='showcase')$('modelStatus').textContent=$('compareModel').getAttribute('aria-pressed')==='true'?'Comparison body · same uniform':'Mercer · benchmark body';
+
+ $('closeLook').hidden=state!=='showcase'; $('athleteLook').hidden=state==='pause'||state==='period';
+ const running=isPlay(),drill=g.drill,mode=g.mode,live=mode==='live', rep=mode==='rebound',br=mode==='transition'||mode==='match defense'&&g.players[g.handler].z<7,defense=g.team===1&&!rep;
+ const movie=!!g.rehearsal||drill&&!drill.manual;
+ court.closest('main').classList.toggle('movie',!!movie);
+ const cGame=g.period;
+ $('modeLabel').textContent=g.rehearsal?'5-ON-5 REPLAY':drill?'DRIVE TEST':cGame?periodLabel(cGame.n):g.match?'5 ON 5':'DRILL';
+ $('gameClock').hidden=!cGame;
+ if(cGame)$('gameClock').textContent=clockLabel(cGame.left);
+ court.closest('main').classList.toggle('timed-game',!!cGame);
+ $('camera').hidden=!running||!!drill;$('pause').hidden=!running;$('slowMo').hidden=!running||!movie;
+ $('benchTicker').hidden=!running||!movie;
+ if(g.rehearsal){$('benchPhase').textContent=g.rehearsal.phase;$('benchMode').textContent='FULL POSSESSION';}
+ else if(drill){$('benchPhase').textContent=drill.stage;$('benchMode').textContent=drill.chain?'DRIVE → FINISH':drill.legacy?'PREVIOUS STOP':'NEW MOVING PULL-UP';}
+ const ft=g.match?.freeThrows;
+ const pivot=live&&!!g.players[g.handler].pivotFake&&!g.charge;
+ const dock=actionDock({playing:running,movie,team:g.team,mode,match:!!g.match,
+  freeThrowTeam:ft?.team??null,charge:!!g.charge,pivot});
+ const touch=dock.layout;
+ control.hidden=!dock.visible;stick.hidden=!dock.stick;
+ if(stick.hidden&&thumb)endThumb();
+ sprint.disabled=dock.sprintDisabled;
+ if(sprint.disabled){boost=false;sprintFinger=null;sprint.classList.remove('down');}
+ const pass=$('pass'),finish=$('finish'),dribble=$('dribbleMove'),steal=$('steal');
+ pass.hidden=!dock.pass;pass.disabled=dock.passDisabled;
+ finish.hidden=!touch.finish;finish.disabled=dock.finishDisabled;
+ dribble.hidden=!touch.dribble;dribble.disabled=dock.dribbleDisabled;
+ steal.hidden=!touch.steal;steal.disabled=dock.stealDisabled;
+ control.dataset.pass=dock.pass?'yes':'no';
+ stick.querySelector('span').textContent=pivot?'PIVOT / AIM':'MOVE';
+ stick.setAttribute('aria-label',pivot?'Pivot and aim pass':'Move');
+ control.dataset.phase=mode;control.dataset.side=touch.side;
+ shot.disabled=dock.shotDisabled;
+ $('player').textContent=ROSTER[g.user].toUpperCase();
+ const viewShot=live?readShot(g):null;
+ $('cue').textContent=ft?(mode==='free throw setup'?'SETTING THE LANE':'FREE THROW '+(ft.total-ft.left+1)+' / '+ft.total):g.match?.pendingFoul?'SHOOTING FOUL':mode==='tip'?'JUMP BALL':mode==='team pass'?'PASS IN FLIGHT':rep?'LIVE REBOUND':mode==='inbound'?'INBOUND':br?'GET BACK':defense?'STAY IN FRONT':
+  pivot?'PIVOT · PASS OR SHOOT':live&&g.players[g.handler].cross>.10?'CROSSOVER':mode==='shot'?'SHOT AWAY':(mode==='pass'||mode==='team pass')?'PASS IN FLIGHT':drill&&!drill.manual?'BROADCAST BENCHMARK':
+  viewShot?.range<2.2?'FINISH AT THE RIM':viewShot?.contest>.37?'PRESSURE':'ATTACK';
+ $('home').textContent=String(g.score[0]);$('away').textContent=String(g.score[1]);
+ $('clock').textContent=ft?'FREE THROWS':cGame?'SHOT '+String(Math.ceil(g.clock)).padStart(2,'0'):rep||br?'LIVE':String(Math.ceil(g.clock)).padStart(2,'0');
+ $('clock').classList.toggle('urgent',g.clock<5&&!rep&&!br);
+ label.textContent=ft&&ft.team===0?'SHOOT':touch.primary;
+ hint.textContent=ft?(ft.team!==0?'WAIT FOR PLAY':'HOLD · RELEASE'):pivot?'HOLD · RELEASE':g.match&&live?'TAP FAKE · HOLD SHOOT':touch.hint;
+ shot.setAttribute('aria-label',ft&&ft.team===0?'Hold and release to shoot free throw':touch.label);
+ for(const [id,side] of [['foulsHome',0],['foulsAway',1]]){
+  const el=$(id);el.hidden=!g.fouls;
+  if(g.fouls)el.textContent='F '+g.fouls.team[side]+(bonus(g.fouls,1-side,g.period)?' · BONUS':'');
+ }
+ const c=g.team===0?g.charge:null,meter=$('meter');
+ const timing=running&&!movie&&showShotMeter(c)&&!hideMeterForTap(g.match,c,heldShot,performance.now());
+ meter.hidden=!timing;
+ if(timing){
+  const w=c.freeThrow?c.look.width:Math.min(c.look.width,readShot(g).width), rate=100/1.03, fill=clamp(c.t*rate,0,100);
+  $('window').style.left=(c.look.target-w)*rate+'%';$('window').style.width=w*2*rate+'%';
+  $('needle').style.left=fill+'%';$('fill').style.width=fill+'%';
+ }
+ const ignite=g.match?.fire;
+ if(ignite&&ignite.count!==lastFire){lastFire=ignite.count;void playFireAudio().then(ok=>{if(ok)audioPlayed++;});}
+ const f=g.feedback;
+ if(f&&f.id!==lastCall){lastCall=f.id;currentMessage=f.sub;}
+
+}
+let paintMode=null,paintHandler=-1;
+function frame(ts){
+ requestAnimationFrame(frame);
+ const gap=last?ts-last:0,elapsed=frameDelta(last,ts);last=ts;
+ if(document.hidden||!view)return;
+ if(isPlay()){
+  carry+=elapsed*(slow?.5:1);const input=getInput();
+  while(carry>=STEP){
+   if(g.mode==='over')break;
+   if(g.match&&carry<STEP*2)previous=captureFrame(g,ballAt(g),previous);
+   const chosen=g.rehearsal?possessionInput(g):g.drill?.chain?chainInput(g):drillInput(g,input,{brake:quickStop,down:shootingDown,up:shootingUp});
+   tick(g,STEP,chosen);carry-=STEP;
+  }
+  if(g.mode==='over'){update();menuState('over');}
+  else if(g.mode==='period break'){update();menuState('period');}
+ }
+ if(isPlay()&&g.match&&observeFrame(budget,gap))view.setBudget(budget.level);
+ view.draw(g,elapsed*(slow?.5:1),!isPlay()&&state!=='showcase',
+  isPlay()&&g.match?previous:null,carry/STEP);
+ if(++drawn%3===0||g.charge||g.mode!==paintMode||g.handler!==paintHandler){
+  paintMode=g.mode;paintHandler=g.handler;update();
+ }
+}
+try{
+ view=createScene(court);update();main.disabled=false;main.textContent='PLAY 5 ON 5';$('defenseRep').disabled=$('contactRep').disabled=$('possessionReplay').disabled=$('athleteLook').disabled=$('watchDrive').disabled=$('tryDrive').disabled=$('watchLegacy').disabled=$('watchChain').disabled=false;
+ court.addEventListener('webglcontextlost',e=>{
+  e.preventDefault();menuState('pause');main.disabled=true;title('COURT PAUSED','Refresh this page to restart the 3D court.');
+ });
+ court.addEventListener('webglcontextrestored',()=>location.reload());
+ const openingView=new URLSearchParams(location.search).get('view');
+ if(openingView==='flow')start('chain');
+ if(openingView==='contact')start('contact');
+ if(openingView==='possession')start('possession');
+ if(['motion','fit','finishes','defense'].includes(openingView))$('athleteLook').click();
+ if(openingView==='defense')$('modelTools').querySelector('[data-pose="defense"]').click();
+ if(openingView==='finishes')$('modelTools').querySelector('[data-pose="layup"]').click();
+ if(openingView==='fit')$('modelTools').querySelector('[data-pose="stance"]').click();
+ requestAnimationFrame(frame);
+ if(new URLSearchParams(location.search).has('qa'))window.playNowQA={snapshot:()=>({
+  mode:g.mode,audioPlayed,coverage:g.coverage,handler:g.handler,team:g.team,user:g.user,changes:g.match?.changes??0,score:g.score,screen:g.screen,events:g.events.slice(-20),currentMessage,roster:g.players.length,period:g.period?.n??null,gameClock:g.period?.left??null,inbound:g.match?.inbound?{passer:g.match.inbound.passer,receiver:g.match.inbound.to,spot:g.match.inbound.spot,inFlight:!!g.match.inbound.release}:null,
+  drawCalls:view.renderer.info.render.calls,triangles:view.renderer.info.render.triangles,benchmark:view.benchmark,phase:g.rehearsal?.phase??g.drill?.stage??null
+ })};
+}catch(e){
+ console.error('Could not start the 3D court',e);
+ title('3D COURT UNAVAILABLE','Open this link directly in Safari or Chrome to try again.');
+}

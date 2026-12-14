@@ -1,0 +1,69 @@
+:root{--green:#a9ff7a;--cyan:#8ce4f6;--gold:#ffd18a}
+.overlay{background:linear-gradient(90deg,#070f1aef 0%,#0c1724f0 28%,#101d2a65 62%,#111b2511 100%)}
+.sheet h1{font-size:clamp(38px,14.5vh,95px);margin:clamp(8px,1.8vh,16px) 0}
+.sheet p{margin-bottom:11px}.coverage{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+.coverage button{min-height:40px;padding:6px 9px;background:#182739;border:1px solid #79b2bb66;border-radius:5px;font-size:11px;font-weight:850;color:#e1f5f4}
+.coverage button[aria-pressed=true]{background:#1a4c42;border-color:var(--green);color:var(--green)}#miss{display:flex;align-items:center;gap:6px;margin:0 0 10px;font-size:13px;color:#e9f1f0;min-height:31px}
+#miss input{width:19px;height:19px;accent-color:#95ea7f}
+.lab-actions button:disabled{opacity:.74;filter:saturate(.62)}.lab-actions .aux b{font-size:clamp(9px,2.65vh,13px)}
+.top button{min-height:44px}.call{top:23%}
+@media(orientation:portrait){.lab-actions .aux{height:clamp(44px,12vw,58px)}.lab-actions .shot{height:clamp(63px,18vw,95px)}.lab-actions{gap:4px}.stick{width:clamp(70px,20vw,102px);left:var(--safe-l)}.sheet h1{font-size:clamp(44px,14vw,75px)}.call{top:23%}.overlay{background:linear-gradient(0deg,#070f1afa 0%,#0c1724d9 53%,#111b2523 100%);align-items:end}.sheet{margin:0 0 25px}.coverage button{min-height:44px}}
+
+/* Compact thumb lanes with the primary button fixed low and right. */
+.lab-actions{
+ --utility:clamp(44px,12vh,55px);--primary:clamp(65px,20vh,88px);
+ grid-template-columns:var(--utility) var(--primary);
+ grid-template-areas:"dribble sprint" "finish shot";
+ grid-template-rows:var(--utility) var(--primary);
+ align-items:center;justify-items:center;gap:clamp(4px,1.5vmin,9px);
+}
+#sprint{grid-area:sprint}
+.lab-actions .aux{height:var(--utility);width:var(--utility);display:grid;justify-content:center;align-content:center;padding:0;gap:1px}
+.lab-actions .shot{width:var(--primary);height:var(--primary)}
+.lab-actions .aux:disabled{opacity:.74;color:#e9edf0;border-color:#96a8b1}
+.lab-actions #sprint{color:#b9ffed;border-color:#60ccb4;background:#123f40df}
+.lab-actions[data-phase="rebound"] #shot,
+.lab-actions[data-phase="transition"] #shot{background:radial-gradient(at 40% 28%,#ffe7ae,#f0b971);border-color:#ffe5aa;color:#382117}
+.lab-actions[data-phase="rebound"] #shot b{font-size:clamp(10px,3.3vmin,15px)}
+.thumb-guide{display:none}
+@media(pointer:coarse){
+ .thumb-guide{display:block;max-width:300px;font-size:11px;line-height:1.2;margin-top:7px;color:#c7d4db}
+}
+@media(orientation:portrait){
+ .lab-actions{--utility:clamp(44px,11.5vw,53px);--primary:clamp(66px,18vw,84px)}
+ .lab-actions .aux b{font-size:clamp(8px,2.55vw,11px)}
+}
+
+.athlete-look{min-height:44px;background:transparent;border-bottom:1px solid #73d5bd98;padding:0 3px;color:#bdf2e4;font-size:11px;letter-spacing:.09em;font-weight:850}.athlete-close{position:absolute;z-index:7;min-height:44px;right:var(--safe-r);top:var(--safe-t);background:#13212f;color:#e2f1ed;border:1px solid #7498a2;border-radius:7px;padding:0 12px;font-size:12px;font-weight:900}
+@media (orientation:landscape) and (max-height:430px){.athlete-look{min-height:34px}.sheet p{margin-bottom:5px}}
+
+.model-tools{position:absolute;z-index:4;left:var(--safe-l);bottom:var(--safe-b);padding:10px 12px;background:#101a25ec;border:1px solid #78adab7a;border-radius:8px;color:#e2f1ee;max-width:calc(100% - 24px)}
+.model-tools strong{display:block;font-size:13px;letter-spacing:.08em;color:#e0fff1}.model-tools span{display:block;font-size:12px;color:#b1dacd;margin:2px 0 7px}
+.model-buttons{display:flex;flex-wrap:wrap;gap:5px}.model-buttons button{background:#263a4e;border:1px solid #68958e8a;border-radius:6px;padding:5px 9px;min-height:44px;color:#e2faf3;font-size:12px;font-weight:750}
+.model-buttons button[aria-pressed=true]{background:#295146;border-color:#82dfb8;color:#dafff0}
+#game:has(.model-tools:not([hidden])) .keyhelp,#game:has(.model-tools:not([hidden])) .status,#game:has(.model-tools:not([hidden])) .score{display:none} 
+
+.bench-start{margin:0 0 10px}.bench-ticker{position:absolute;z-index:3;left:50%;bottom:calc(var(--safe-b) + 22px);transform:translateX(-50%);text-align:center;background:#181625ee;color:#ffe7c2;padding:8px 14px;border-radius:6px;border:1px solid #e48f71aa;pointer-events:none}.bench-ticker span{display:block;font-size:9px;font-weight:850;letter-spacing:.12em}.bench-ticker b{display:block;font-size:16px;margin-top:3px}
+@media(orientation:landscape)and(max-height:430px){.sheet h1{font-size:clamp(34px,11vh,54px);margin:3px 0 5px}.bench-start{margin-bottom:5px}.coverage{margin-bottom:3px}.coverage button{min-height:32px}#miss{font-size:11px;min-height:24px;margin-bottom:5px}}
+
+.movie .keyhelp{display:none}.movie .call{top:17%}.movie .status{font-size:11px}
+
+@media (orientation:landscape) and (max-height:470px){
+ .model-tools{left:auto;right:var(--safe-r);max-width:min(290px,39vw);padding:7px 8px}
+ .model-buttons{gap:3px}.model-buttons button{font-size:11px;padding:2px 6px;min-height:44px}
+}
+@media (orientation:portrait){.keyhelp{display:none}}
+#finish{grid-area:finish;color:#ffe7a9;border-color:#e7aa5e;background:#44301bdf}
+#dribbleMove{grid-area:dribble;color:#d9ddff;border-color:#8587c3;background:#262b49e8}
+#steal{grid-area:steal;color:#ffe3cc;border-color:#f29b77;background:#502a29df}
+#finish b,#dribbleMove b{font-size:clamp(9px,2.4vmin,12px);line-height:1.05;max-width:90%;margin:auto}
+.lab-actions[data-side="defense"]{grid-template-areas:". sprint" "steal shot";grid-template-columns:var(--utility) var(--primary)}
+.lab-actions[data-side="defense"] #shot{background:radial-gradient(at 40% 28%,#ffe7ae,#f0b971);border-color:#ffe5aa;color:#382117}
+
+.length-row{display:flex;align-items:center;gap:.5rem;font-size:.875rem;color:#d4e2ef;margin:.25rem 0}.length-row select{font:inherit;background:#182939;color:#fff;border:1px solid #618196;border-radius:.45rem;padding:.23rem .45rem} .timed-game .gameinfo{min-width:4.125rem;gap:1px} .timed-game .gameinfo #gameClock{font-size:1.2rem;line-height:1;font-variant-numeric:tabular-nums;color:white}.timed-game .gameinfo #clock{font-size:.57rem;letter-spacing:.07em;color:#dbe3e7}.timed-game .gameinfo #clock.urgent{color:#ff9772}
+
+.training{color:#d2dee8;font-size:.9rem}.training summary{cursor:pointer;font-weight:750;padding:.4rem 0}.training[open]{max-height:34dvh;overflow:auto;padding-right:.4rem}.training .athlete-look{margin:0}.quarter-report{display:flex;gap:.38rem;flex-wrap:wrap;list-style:none;padding:0;margin:.5rem 0;color:#edf4f8;font-size:.85rem;font-variant-numeric:tabular-nums}.quarter-report li{background:#243343;border-radius:.35rem;padding:.30rem .48rem}
+
+.lab-actions[data-pass="yes"]{grid-template-columns:var(--utility) var(--utility) var(--primary);grid-template-areas:". dribble sprint" "pass finish shot"}#pass{grid-area:pass;color:#d9f7ff;border-color:#85c8f2;background:#194258ed}.score .team{position:relative}.score .team small{position:absolute;top:100%;font-size:.55rem;color:#fff2b7;background:#172638;padding:3px 5px;border-radius:0 0 4px 4px;white-space:nowrap}.score .team.teal small{left:0}.score .team.clay small{right:0}
+
+.lab-actions{z-index:3;right:max(calc(var(--safe-r) + 4px),calc(var(--dock-right,0px) + 8px));bottom:max(calc(var(--safe-b) + 3px),calc(var(--dock-bottom,0px) + 8px))}
