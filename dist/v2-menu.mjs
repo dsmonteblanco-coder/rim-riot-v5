@@ -55,9 +55,10 @@ export function installMenu() {
   const btns = sheet.querySelector('.menubtns');
   const choose = document.createElement('button'); choose.id = 'chooseTeams'; choose.className = 'secondary'; choose.type = 'button'; choose.textContent = 'CHOOSE TEAMS';
   btns.append(choose);
-  const sync = () => { const menu = !overlay.hidden && document.getElementById('restart').hidden; sheet.classList.toggle('v2-show', menu); };
+  const sync = () => { const menu = !overlay.hidden && document.getElementById('restart').hidden && /^PLAY 5 ON 5$/.test(document.getElementById('primary').textContent.trim()); sheet.classList.toggle('v2-show', menu); };
   new MutationObserver(sync).observe(overlay, { attributes: true, attributeFilter: ['hidden'] });
   new MutationObserver(sync).observe(document.getElementById('restart'), { attributes: true, attributeFilter: ['hidden'] });
+  new MutationObserver(sync).observe(document.getElementById('primary'), { childList: true, characterData: true, subtree: true });
   sync();
   choose.addEventListener('click', () => openTeamSelect(options, sel => save(sel), () => {}));
   // v2 flow: PLAY opens team select, START GAME tips off.
