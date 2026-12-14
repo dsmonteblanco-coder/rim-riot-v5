@@ -2,7 +2,8 @@
 // (applyMx2 lines 3485-3585, armClampClip 3586-3636, applyBb 3638-3794). THREE -> T.
 import * as T from './vendor/three.module.min.js';
 // dribble is a world-space mirror. Hips: XZ stripped (in place), height mapped by leg-length ratio.
-export let MX2;
+// Round 7: MX2 was never initialised, so applyMx2 threw and the Mixamo dribble never loaded.
+export const MX2 = { on: false, loco: false, drib: null, info: null };
 export const BB = { on: false, drib: null, xo: null, shot: null, info: null };
 function applyMx2(rig, mx, clips) {
   // T imported

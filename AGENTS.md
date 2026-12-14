@@ -55,3 +55,13 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - Skipped while shooting, jumping, crossing over or on bb_ clips. Debug: hooperDebug() exported for QA.
 - fps A/B, 844x390 DPR3 swiftshader 4x throttle, same box, before/after back to back: 3.1-3.6 vs 3.5-3.7 idle, 3.3-3.6 vs 3.6-3.7 holding sprint (no regression). The box was loaded by other work (load avg ~6.5/8), so absolute fps was ~3.5, not the ~8.8 of round 4.
 - Tests: targeted 23/23, then full 218/218. CF test md5 matched. Screenshots: /workspace/rim-riot-notes/round6/{sprint,slide,cut}.png. Not pushed.
+
+## Round 7: player mocap and build refinement (Dec 14 2026)
+- Bug fix (biggest win): while a shot, layup, dunk or crossover was scrubbed, hooper-rig called mixer.update(0), so the crossfade into the bb_ clip never advanced and the shot mocap stayed buried under the previous clip (arms out, no set point). It now advances by dt, so the full jump-shot form (set point, release, follow-through) shows.
+- Bug fix: hooper-retarget.mjs had `export let MX2;` (never initialised), so applyMx2 threw on load and the Mixamo dribble never applied. MX2 is now initialised as in v2.
+- Athletic layer (hooper-rig.mjs, no assets, no extra draw calls): hip/knee/ankle bend on the clips. Low dribble .34 rad, on-ball defense .42, slides .2, idle .12; landing absorb on touchdown (quick dip then ease over .32 s; the old landT path never fired). Chest hinges forward a little to keep weight over the feet. Follow-through held .45 s after release, then fades over .2 s.
+- Build: longer thighs/shins (+6/+7%), forearms/hands +4%, shoulders wider (Arm offset +18%) via bone rest offsets; hips raised so the feet stay on the floor. Clips now keep only rotations + Hips.position. A/B flags: ?build=0, ?stance=0.
+- Note: three's mixer skips writing a bone whose track value is unchanged, so additive layers must be undone before mixer.update (done for legs, Spine1/2, arms, Hips.position).
+- fps (844x390 DPR3, 4x CPU, swiftshader; box ran ~3 fps this session): before 2.4-3.7, after 2.5-3.4, within noise. No perf gain this round.
+- Tests 218/218. CF test md5 matched. Screens: /workspace/rim-riot-notes/round7/{before,after,cmp}-{dribble,defense,shot,follow,land}.png, game-sprint.png. Viewer: round7/viewer7.html (copy into dist to use; not deployed). Not pushed.
+

@@ -20,6 +20,8 @@ export const hooperReady = (() => {
     const rl = new GLTFLoader(); rl.setMeshoptDecoder(MeshoptDecoder);
     await rl.loadAsync('./assets/v2/hooper_mx2.glb').then(x => applyMx2(g.scene, x, clips)).catch(e => console.warn('mx2 retarget', e));
     await rl.loadAsync('./assets/v2/hooper_bb.glb').then(y => applyBb(g.scene, y, clips)).catch(e => console.warn('bb retarget', e));
+    // Round 7: keep only rotations (+ Hips.position) so the athletic bone proportions below are not overwritten.
+    for (const c of Object.values(clips)) c.tracks = c.tracks.filter(t => t.name.endsWith('.quaternion') || t.name === 'mixamorigHips.position');
     return lib;
   }).catch(e => { console.warn('hooper load failed', e); return null; });
 })();
@@ -92,7 +94,8 @@ export function createAthlete(scene, away, number) {
     const actions = {};
     for (const [n, c] of Object.entries(L.clips)) actions[n] = mixer.clipAction(c);
     const bones = []; model.traverse(o => { if (o.isBone) bones.push(o); });
-    a.hooper = { model, mixer, actions, bones, current: null, team, oneShot: 0 }; 
+    a.hooper = { model, mixer, actions, bones, current: null, team, oneShot: 0 };
+    athleticBuild(a.hooper);
     play(a.hooper, 'idle', .01);
   });
   return a;
@@ -161,7 +164,9 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   else if (speed > 2.2) want = 'run';
   else if (speed > .35) want = onBall ? (p.hand < 0 && has('dribble_l') ? 'dribble_l' : 'dribble') : 'walk';
   else if (onBall) want = p.hand < 0 && has('dribble_l') ? 'dribble_l' : 'dribble';
-  if (h.landT > 0) { h.landT -= dt; if (h.wasAir && p.jump <= .05) { want = 'land'; } }
+  // Round 7: touchdown starts a 0.32 s knee-bend absorb (the old landT path never fired).
+  if (h.wasAir && p.jump <= .05) h.landT = .32;
+  if (h.landT > 0) h.landT -= dt;
   h.wasAir = p.jump > .08;
   const sliding = want === 'slide_l' || want === 'slide_r';
   play(h, want, .16);
@@ -170,8 +175,22 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = Math.max(.7, Math.min(1.6, speed / (want === 'walk' ? 1.6 : want === 'run' ? 3.6 : 5.6)));
     else cur.timeScale = sliding ? h.sliding : 1;
   }
-  if (scrub != null && h.current) { h.current.time = Math.max(0, Math.min(scrub, h.current.getClip().duration)); h.mixer.update(0); }
+  // three's mixer skips writing a bone whose track value did not change, so undo last frame's layers first
+  if (h.st) { const s = h.st; for (let k = 0; k < s.lb.length; k++) s.lb[k].quaternion.copy(s.lq[k]); s.hips.position.copy(s.hp); }
+  // Round 7: advance the mixer by dt (not 0) while scrubbing, otherwise the crossfade into the shot clip never
+  // progressed and the shot/layup/crossover mocap stayed blended under the previous clip.
+  if (scrub != null && h.current) { const e = Math.min(dt, .05); h.current.time = Math.max(0, Math.min(scrub, h.current.getClip().duration) - e); h.mixer.update(e); }
   else h.mixer.update(Math.min(dt, .05));
+  if (h.st) { const s = h.st; for (let k = 0; k < s.lb.length; k++) s.lq[k].copy(s.lb[k].quaternion); s.hp.copy(s.hips.position); }
+  followThrough(h, act, want);
+  let bend = 0; // target knee-bend (rad at the hip) for the athletic stance layer
+  if (!act && p.jump <= .05 && !(p.cross > .02)) {
+    if (sliding) bend = .2;
+    else if (want === 'dribble' || want === 'dribble_l') bend = .34;
+    else if (g.team !== team && p.guard > .05) bend = .42;
+    else if (want === 'idle') bend = .12;
+  }
+  stance(h, bend, dt);
   lean(h, a, p, g, dt, speed, sliding, !!act || p.jump > .05 || p.cross > .02 || h.current?.getClip().name.startsWith('bb_'));
   // bone-scale reset: clips never carry scale, but keep every bone at its bind scale.
   for (const b of h.bones) if (b.scale.x !== 1 || b.scale.y !== 1 || b.scale.z !== 1) b.scale.set(1, 1, 1);
@@ -235,3 +254,61 @@ function lean(h, a, p, g, dt, speed, sliding, busy) {
 }
 
 export function hooperDebug() { return dressed.map(d => d.model.userData); }
+
+// Round 7: athlete refinement. (1) Build: longer shins/thighs and forearms, wider shoulders via bone rest
+// offsets (skin stretches smoothly, no new assets, no extra draw cost); feet stay on the floor.
+// (2) Athletic stance: hip/knee/ankle bend layered on the clips: low dribble, defensive stance, landing absorb.
+// (3) Shooting follow-through held ~0.45 s after release (arms freeze at the release+0.1 s pose, then fade).
+const BUILD = { mixamorigLeftLeg: 1.06, mixamorigRightLeg: 1.06, mixamorigLeftFoot: 1.07, mixamorigRightFoot: 1.07,
+  mixamorigLeftArm: 1.18, mixamorigRightArm: 1.18, mixamorigLeftForeArm: 1.04, mixamorigRightForeArm: 1.04, mixamorigLeftHand: 1.04, mixamorigRightHand: 1.04 };
+const ARMS = ['Shoulder', 'Arm', 'ForeArm', 'Hand'].flatMap(n => ['mixamorigRight' + n, 'mixamorigLeft' + n]);
+function athleticBuild(h) {
+  const by = n => h.bones.find(o => o.name === n);
+  const m = h.model; m.updateMatrixWorld(true);
+  const mInv = m.matrixWorld.clone().invert(), V = new T.Vector3();
+  const mp = b => b.getWorldPosition(new T.Vector3()).applyMatrix4(mInv);
+  const legLen = s => mp(by('mixamorig' + s + 'UpLeg')).distanceTo(mp(by('mixamorig' + s + 'Leg'))) + mp(by('mixamorig' + s + 'Leg')).distanceTo(mp(by('mixamorig' + s + 'Foot')));
+  const hips = by('mixamorigHips'); if (!hips || !by('mixamorigLeftFoot')) return;
+  const L0 = legLen('Left');
+  if (!/[?&]build=0/.test(location.search)) for (const [n, k] of Object.entries(BUILD)) { const b = by(n); if (b) b.position.multiplyScalar(k); }
+  m.updateMatrixWorld(true);
+  const L1 = legLen('Left');
+  // model-space down expressed in the hips' parent frame (not normalised: includes armature scale)
+  const pm = mInv.clone().multiply(hips.parent.matrixWorld).invert();
+  const n3 = new T.Matrix3().setFromMatrix4(pm);
+  const down = new T.Vector3(0, -1, 0).applyMatrix3(n3);
+  // pitch axis (model X) in each leg bone's parent frame, from the bind pose
+  const ax = n => { const b = by(n); if (!b) return null; const q = b.parent.getWorldQuaternion(new T.Quaternion()).premultiply(m.getWorldQuaternion(new T.Quaternion()).invert()).invert(); return { b, x: new T.Vector3(1, 0, 0).applyQuaternion(q) }; };
+  const legs = ['Left', 'Right'].map(s => ({ up: ax('mixamorig' + s + 'UpLeg'), kn: ax('mixamorig' + s + 'Leg'), ft: ax('mixamorig' + s + 'Foot') }));
+  const arms = ARMS.map(by).filter(Boolean);
+  const lb = [...new Set([...legs.flatMap(l => [l.up?.b, l.kn?.b, l.ft?.b]), by('mixamorigSpine1'), by('mixamorigSpine2'), ...arms].filter(Boolean))];
+  h.st = { hips, hp: hips.position.clone(), down, lift: L1 - L0, L: L1, legs, bend: 0, arms, lb, lq: lb.map(b => b.quaternion.clone()) };
+}
+const NOSTANCE = /[?&]stance=0/.test(location.search);
+function stance(h, target, dt) {
+  const s = h.st; if (!s || NOSTANCE) return;
+  // landing absorb: quick dip (~80 ms) then ease back up over the rest of 0.32 s
+  if (h.landT > 0) { const u = 1 - h.landT / .32; target = Math.max(target, .5 * (u < .25 ? u / .25 : 1 - (u - .25) / .75) * (h.current?.getClip().name.startsWith('bb_') ? .6 : 1)); }
+  s.bend += (target - s.bend) * (1 - Math.exp(-(h.landT > 0 ? 40 : 9) * dt));
+  s.hips.position.addScaledVector(s.down, -s.lift); // longer legs: raise the hips so the feet stay on the floor
+  const a = s.bend; if (a < .004) return;
+  for (const l of s.legs) {
+    if (l.up) { _q.setFromAxisAngle(l.up.x, -a); l.up.b.quaternion.premultiply(_q); }
+    if (l.kn) { _q.setFromAxisAngle(l.kn.x, 2 * a); l.kn.b.quaternion.premultiply(_q); }
+    if (l.ft) { _q.setFromAxisAngle(l.ft.x, -a); l.ft.b.quaternion.premultiply(_q); }
+  }
+  s.hips.position.addScaledVector(s.down, s.L * (1 - Math.cos(a)));
+  // hinge the chest forward a little so the weight stays over the feet
+  if (h.fx) for (const sp of h.fx.sp) { _q.setFromAxisAngle(sp.x, a * .28); sp.b.quaternion.premultiply(_q); }
+}
+function followThrough(h, act, want) {
+  const s = h.st; if (!s) return;
+  if (!act || !/jumper|pull-up|free throw/.test(act.kind) || !want.startsWith('bb_')) { if (s.ft) s.ft.w = Math.max(0, s.ft.w - .12); if (!s.ft || s.ft.w <= 0) { s.ft = null; return; } }
+  else {
+    const since = act.released ? act.age - (act.releaseTime > 0 ? act.releaseTime : .5) : -1;
+    if (since < .1) { if (s.ft && since < 0) s.ft = null; return; }
+    if (!s.ft) s.ft = { q: s.arms.map(b => b.quaternion.clone()), w: 1, act };
+    s.ft.w = since < .45 ? 1 : Math.max(0, 1 - (since - .45) / .2);
+  }
+  const f = s.ft; for (let k = 0; k < s.arms.length; k++) s.arms[k].quaternion.slerp(f.q[k], f.w);
+}
