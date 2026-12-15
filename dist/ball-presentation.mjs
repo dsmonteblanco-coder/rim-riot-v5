@@ -17,11 +17,24 @@ export function netImpulse(shot){
 }
 // Resting nets do not allocate/refill a vertex buffer every frame.
 // Each side's own state is reset exactly once after the score.
-export function updateNet(net,rest,force){
- if(Math.abs((net.userData.impulse??0)-force)<1e-5)return false;
- const pos=net.geometry.attributes.position;
- if(!force)pos.array.set(rest);
- else for(let i=0;i<pos.count;i++)pos.setXYZ(i,rest[i*3],rest[i*3+1]-.11*force,rest[i*3+2]+.042*force);
- net.userData.impulse=force;pos.needsUpdate=true;
+export function updateNet(net,rest,force,t=null){
+ const sway=t!=null&&t<1.6?t:null,u=net.userData;
+ if(!force&&sway==null){
+  if(!(u.impulse??0)&&!u.swaying)return false;
+  net.geometry.attributes.position.array.set(rest);net.geometry.attributes.position.needsUpdate=true;
+  u.impulse=0;u.swaying=false;return true;
+ }
+ // Round 15: a real sway instead of a rigid shift. Deformation grows with depth below the rim; the ball's push
+ // stretches and pinches the mesh, then a damped swing travels down the net (phase lag by depth) for ~1.5 s.
+ if(u.top==null){let a=-1e9,b=1e9;for(let i=1;i<rest.length;i+=3){a=Math.max(a,rest[i]);b=Math.min(b,rest[i]);}u.top=a;u.span=Math.max(.01,a-b);}
+ const pos=net.geometry.attributes.position,decay=sway==null?0:Math.exp(-3.1*sway);
+ for(let i=0;i<pos.count;i++){
+  const x=rest[i*3],y=rest[i*3+1],z=rest[i*3+2],d=(u.top-y)/u.span;
+  const sw=sway==null?0:decay*Math.sin(2*Math.PI*1.7*sway-2.4*d),sw2=sway==null?0:decay*Math.cos(2*Math.PI*1.25*sway-2*d);
+  const k=1-.2*force*Math.sin(Math.PI*Math.min(1,d));
+  pos.setXYZ(i,x*k+.03*sw*d,y-(.12*force+.045*Math.abs(sw))*d**1.2,z*k+.045*force*d+.035*sw2*d);
+ }
+ u.impulse=force;u.swaying=sway!=null;pos.needsUpdate=true;
  return true;
 }
+

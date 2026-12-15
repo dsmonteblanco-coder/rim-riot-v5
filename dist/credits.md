@@ -43,3 +43,8 @@ Three.js is distributed with its license in vendor/THREE-LICENSE.txt.
 ## Round 11
 - Hoop, stanchion, glass, net texture: procedural (code in scene.mjs), no external assets.
 - Camera behaviour ported from Rim Riot v2 (own code).
+
+## Round 15
+- assets/v2/hooper_ual.glb: walk, jog, sprint, idle, jump start and jump land cycles from the **Universal Animation Library (Standard, free) by Quaternius**, CC0 1.0 (https://quaternius.com, https://quaternius.itch.io/universal-animation-library; glTF via https://github.com/J-Ponzo/gltf-universal-animation-library). Only the animation data was kept (mesh removed) and the bones were renamed to the game rig's names; baked at load in hooper-retarget.mjs. CC0 needs no attribution; credited anyway.
+- Dribble moves (between the legs, behind the back, hesitation / in-and-out, spin, step-back): procedural ball paths and hand IK, original code. The crossover keeps the Rohr mocap credited above.
+- Net sway, head tracking, idle breathing / weight shift, step-turns: procedural, original code.

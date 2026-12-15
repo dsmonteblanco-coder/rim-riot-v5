@@ -14,6 +14,7 @@ import {solvePlayerContacts,settleContact,contactMotion,readMatchup,steerAlongCo
 import {lineup,paintHelp,commitHelp,spacedDriveLane,guardGap,bestOutlet,spacedSpot,passingWindow,passAimActive,aimedReceiver} from './team-play.mjs';
 import {athleticSteer,closeoutSpeed} from './athletic-motion.mjs';
 import {offenseTick} from './offense-ai.mjs';
+import {MOVES,startMove,moveSteer,moveTick,cpuMovePick} from './dribble-moves.mjs';
 import {moveProfile,defSpot,boxOutSpot,offBallMove} from './defense-ai.mjs';
 import {restartSpot,selectInbound,handoffPoint,inboundPosition,laneTarget,markTarget} from './transition-play.mjs';
 import {planFinish,finishSample} from './finish-flow.mjs';
@@ -360,7 +361,8 @@ export function readShot(g,i=g.handler){
 }
 export const CROSS_TIME=.34;
 const CROSS_FLOOR=.148;
-export const crossProgress=p=>clamp(1-p.cross/CROSS_TIME,0,1);
+export const crossProgress=p=>clamp(1-p.cross/(p.crossDur||CROSS_TIME),0,1);
+const cdur=p=>p?.crossDur||CROSS_TIME;
 export const airFinishAvailable=g=>g.mode==='live'&&g.team===0&&dist(g.players[g.handler],RIM)<=2.2;
 function commitFinish(g){
  if(!airFinishAvailable(g)||g.charge)return false;
@@ -384,21 +386,29 @@ function routeFinish(g){
  if(g.time>b.until||g.mode!=='live'||g.team!==0||b.i!==g.handler||g.charge){g.finishIntent=null;return;}
  if(g.players[b.i].cross<=.09&&commitFinish(g))g.events.push('buffered finish gathered');
 }
-function startCross(g,p){
- const origin=ballAt(g),start=toLocal(p,origin),sample=dribbleSample(p,g.time);
- p.crossPlan={side:start.side,front:start.front,y:origin.y,vy:sample.vy};
- p.cross=CROSS_TIME;p.hand=-p.hand;
- g.events.push('crossover');return true;
+function startCross(g,p,kind='cross'){
+ const origin=ballAt(g),start=toLocal(p,origin),sample=dribbleSample(p,g.time),dur=MOVES[kind]?.dur??CROSS_TIME;
+ p.crossPlan={side:start.side,front:start.front,y:origin.y,vy:sample.vy,dur};
+ p.crossDur=dur;p.crossKind=kind;p.cross=dur;p.hand=-p.hand;
+ if(kind==='cross')g.events.push('crossover');return true;
 }
-export function dribbleMove(g){
+// Round 15: every dribble move goes through here (user and CPU).
+function beginMove(g,p,kind,dir=null){
+ if(p.cross>0||p.move||(p.moveCd??0)>0)return false;
+ if(!startMove(g,p,kind,dir))return false;
+ if(MOVES[kind].sw)startCross(g,p,kind);
+ return true;
+}
+export function dribbleMove(g,kind='cross',dir=null){
  if(g.mode!=='live'||g.team!==0||g.charge)return false;
- const p=g.players[g.handler];if(p.cross>0||p.jump>.05||p.pivotFake)return false;
+ const p=g.players[g.handler];if(p.cross>0||p.move||p.jump>.05||p.pivotFake)return false;
+ if(!MOVES[kind])kind='cross';
  // A press on the first touch is valid; play it on the first controllable
  // dribble rather than letting the catch blend hide the hand change.
  if(p.controlCatch){
-  g.crossIntent={i:g.handler,until:g.time+.31};return true;
+  g.crossIntent={i:g.handler,until:g.time+.31,kind};return true;
  }
- return startCross(g,p);
+ return beginMove(g,p,kind,dir);
 }
 function routeCross(g){
  const queued=g.crossIntent;if(!queued)return;
@@ -406,7 +416,7 @@ function routeCross(g){
   g.crossIntent=null;return;
  }
  if(!g.players[queued.i].controlCatch){
-  g.crossIntent=null;dribbleMove(g);
+  g.crossIntent=null;dribbleMove(g,queued.kind||"cross");
  }
 }
 export function stealBall(g){
@@ -664,6 +674,7 @@ function teamReads(g,rim){
 const screenReady=g=>g.screen&&g.screen.stage!=='set';
 const restCycle=defaultBounce();
 function crossBounce(plan,age,b){
+ const D=plan?.dur||CROSS_TIME,k=D/CROSS_TIME;age/=k;
  if(!plan||age>=CROSS_TIME)return b;
  const hit=CROSS_FLOOR,radius=.123;
  const u=clamp(age/hit,0,1),up=clamp((age-hit)/.172,0,1);
@@ -674,14 +685,14 @@ function crossBounce(plan,age,b){
 }
 export function dribbleSample(p,t){
  const b=sampleBounce(p.bounce?.time??t,p.bounce?.cycle??restCycle);
- return p.cross>0?crossBounce(p.crossPlan,CROSS_TIME-p.cross,b):b;
+ return p.cross>0?crossBounce(p.crossPlan,cdur(p)-p.cross,b):b;
 }
 // One gather clock for the floor bounce, ball capture and both wrists.
 // A very early Shoot press is accepted, but the receiving hand cannot
 // take possession of the bounce before the ball reaches the floor.
 export function gatherEntry(charge){
  const prev=charge.dribble,plant=charge.pull?.plan.firstPlantAt??.151;
- const age=prev?.crossPlan?CROSS_TIME-prev.cross:0;
+ const age=prev?.crossPlan?cdur(prev)-prev.cross:0;
  const wait=prev?.crossPlan?Math.max(0,CROSS_FLOOR-age):0;
  const end=Math.max(plant,wait+.158);
  return E(clamp((charge.t-wait)/(end-wait),0,1));
@@ -711,10 +722,10 @@ function footBall(g,p){
    const ordinary=sampleBounce(prev.bounce.time+age,prev.bounce.cycle);
    const entry=gatherEntry(c);
    if(prev.crossPlan&&!prev.held){
-    const phase=CROSS_TIME-prev.cross+age;
+    const phase=cdur(prev)-prev.cross+age;
     const bounce=crossBounce(prev.crossPlan,phase,ordinary);
-    const ownSide=E(clamp(phase/CROSS_TIME,0,1));
-    const initialSide=E(clamp((CROSS_TIME-prev.cross)/CROSS_TIME,0,1));
+    const ownSide=E(clamp(phase/cdur(prev),0,1));
+    const initialSide=E(clamp((cdur(prev)-prev.cross)/cdur(prev),0,1));
     const transfer=clamp((ownSide-initialSide)/Math.max(.001,1-initialSide),0,1);
     const side=mix(prev.sourceLocal.side,p.hand*.31,transfer);
     const front=prev.sourceLocal.front+.035*Math.sin(Math.PI*transfer);
@@ -730,9 +741,10 @@ function footBall(g,p){
  }
  const s=dribbleSample(p,g.time),speed=len(p),fast=clamp(speed/4.6,0,1);
  const plan=p.cross>0?p.crossPlan:null,u=crossProgress(p),lateral=E(u);
- const out=mix(plan?.side??p.hand*mix(.365,.309,fast),p.hand*mix(.365,.309,fast),plan?lateral:1);
+ const hm=p.move?.kind==='hesi'?Math.sin(Math.PI*clamp(p.move.t/p.move.dur,0,1))**2:0;
+ const out=mix(plan?.side??p.hand*mix(.365,.309,fast),p.hand*mix(.365,.309,fast),plan?lateral:1)-p.hand*.2*hm;
  const normal=.26+fast*.12+(1-s.grip)*(.075+fast*.108);
- const forward=plan?mix(plan.front,normal,E(u))+.095*Math.sin(Math.PI*u)**2:normal;
+ const forward=plan?mix(plan.front,normal,E(u))+(MOVES[p.crossKind]?.fwd??.095)*Math.sin(Math.PI*u)**2:normal;
  return {x:p.x+Math.cos(p.face)*out+Math.sin(p.face)*forward,y:s.y,z:p.z-Math.sin(p.face)*out+Math.cos(p.face)*forward};
 }
 export function ballAt(g){
@@ -757,6 +769,7 @@ export function ballAt(g){
 }
 function steer(p,x,z,dt,max=4.0,turnAim=null,amount=1,cover=false,opponents=null,responsive=false){
  if(p.prof)max*=p.prof.top;
+ if(p.move||p.stumble>0){const q=moveSteer(p,x,z,max);if(q[0]!==x||q[1]!==z)amount=1;x=q[0];z=q[1];max=q[2];if(p.move&&p.move.kind!=='hesi'&&p.move.kind!=='cross')turnAim=null;}
  const amp=Math.min(1,Math.hypot(x,z))*amount, norm=Math.hypot(x,z)||1;
  const blend=1-Math.exp(-(amp>.045?10:17)*dt);
  const [tx,tz]=opponents?steerAlongContact(p,opponents,x/norm*amp*max,z/norm*amp*max,responsive):[x/norm*amp*max,z/norm*amp*max];
@@ -764,6 +777,7 @@ function steer(p,x,z,dt,max=4.0,turnAim=null,amount=1,cover=false,opponents=null
   const size=Math.hypot(p.vx,p.vz);
   p.braced=!!(cover&&size<2.86&&turnAim&&dist(p,turnAim)<3.21);
   athleticSteer(p,tx,tz,dt,turnAim,cover);
+  if(p.move?.kind==='spin')p.face=p.move.face0-p.move.dir*2*Math.PI*clamp(p.move.t/p.move.dur,0,1);
  }
  else if(p.jersey===0)steerGuard(p,tx,tz,dt,amp<.04);
  else {p.vx=mix(p.vx,tx,blend);p.vz=mix(p.vz,tz,blend);}
@@ -1067,6 +1081,10 @@ function matchDefense(g,dt,input){
    const outlet=bestOutlet(g.players,1,g.handler,rim,true);
    if(outlet!=null&&passTeammate(g,outlet))return;
   }
+  if(!fromCatch&&!b.controlCatch&&b.jump<.05&&!b.pivotFake){
+   const near=Math.min(...g.players.slice(0,5).map(d=>dist(d,b)));
+   if(near<1.35&&g.rng()<dt*.9){const k=cpuMovePick(g,b,near,range,g.rng);if(k)beginMove(g,b,k,g.rng()<.5?-1:1);}
+  }
   if(fromCatch&&m.catchAge<.33)steer(b,0,0,dt,0,rim);
   else seek(b,play.handlerAim&&range>2.6?play.handlerAim:lane,dt,range>5.5?5.08:3.68,range<2.65?rim:null,1.08,false,g.players.slice(0,5));
   if(!b.controlCatch)updateBounce(b,dt);
@@ -1173,7 +1191,10 @@ export function tick(g,dt,input={x:0,z:0,boost:false}){
   }
   if(p.brake){p.brake.age+=dt;if(p.brake.age>.57)p.brake=null;}
   if(p.action){p.action.age+=dt;if(p.action.released&&p.action.age>.95)p.action=null;}
-  p.cross=Math.max(0,p.cross-dt);p.guard=Math.max(0,p.guard-dt);p.follow=Math.max(0,p.follow-dt);p.steal=Math.max(0,p.steal-dt);
+  p.cross=Math.max(0,p.cross-dt);if(!p.cross){p.crossKind=null;p.crossDur=0;}
+  if(p.stumble>0)p.stumble=Math.max(0,p.stumble-dt);if(p.moveCd>0)p.moveCd=Math.max(0,p.moveCd-dt);
+  if(p.move){if(pi!==g.handler||!['live','match defense'].includes(g.mode)||g.charge)p.move=null;else moveTick(g,p,dt,g.players.filter((o,j)=>(j<5)!==(pi<5)),g.rng);}
+  p.guard=Math.max(0,p.guard-dt);p.follow=Math.max(0,p.follow-dt);p.steal=Math.max(0,p.steal-dt);
   if(p.moveShot)advanceMovingShot(p,dt);
   else if(p.finishFlow)advanceFinish(p,dt);
   else if(p.jump>0){const jd=dt*JUMP_TIME;p.jump=Math.max(0,p.jump+p.vy*jd);p.vy-=13.6*jd;if(!p.jump)p.vy=0;}

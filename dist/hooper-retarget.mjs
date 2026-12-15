@@ -155,8 +155,8 @@ function armClampClip(clip, A) {
   }
   return st;
 }
-function applyBb(rig, bb, clips) {
-  // T imported
+// Round 15: the rest-corrected world-space bake is shared (Rohr bb clips and Quaternius UAL clips).
+function baker(rig, bb) {
   rig.updateMatrixWorld(true); bb.scene.updateMatrixWorld(true);
   const A = {}, S = {};
   rig.traverse(o => { if (/^mixamorig/.test(o.name)) A[o.name] = o; });
@@ -189,7 +189,7 @@ function applyBb(rig, bb, clips) {
   const SPF = { mixamorigSpine: 0.5, mixamorigSpine1: 0.8 };
   const isUnder = (n, anc) => { for (let o = A[n]; o; o = o.parent) if (o.name === anc) return true; return false; };
   const kL = (() => { const L = M => ['mixamorigLeftLeg', 'mixamorigLeftFoot'].reduce((a, k) => a + (M[k] ? M[k].position.length() * M[k].parent.getWorldScale(new T.Vector3()).y : 0), 0); return L(A) / Math.max(0.1, L(S)); })();
-  const hA = wp(A.mixamorigHips);
+  const hA = wp(A.mixamorigHips); let stand = null;
   const bake = (clip, name, mirror, loopFix, chestT, headT, full, yawAt) => {
     const act = mixer.clipAction(clip); act.reset(); act.setEffectiveWeight(1); act.play();
     const n0 = clip.tracks.find(t => /Hips\.quaternion$/.test(t.name));
@@ -248,10 +248,10 @@ function applyBb(rig, bb, clips) {
     let posTr = null;
     if (full) { // v3v: hips height = source hips-above-lowest-foot, scaled by the standing hip ratio. Grounded frames keep the
       // feet on the floor (the gather crouch comes from the take); airborne frames add only leg tuck — the game owns the arc.
-      if (BB.stand == null) BB.stand = Math.max(0.3, hipY[0] - footY[0]);
-      const kH = hA.y / BB.stand, pv = [];
+      if (stand == null) { stand = Math.max(0.3, hipY[0] - footY[0]); BB.stand ??= stand; }
+      const kH = hA.y / stand, pv = [];
       for (let i = 0; i < times.length; i++) {
-        const dy = Math.min(0.02, (hipY[i] - footY[i]) - BB.stand) * kH;
+        const dy = Math.min(0.02, (hipY[i] - footY[i]) - stand) * kH;
         const v = A.mixamorigHips.parent.worldToLocal(new T.Vector3(hA.x, hA.y + dy, hA.z)); pv.push(v.x, v.y, v.z);
       }
       posTr = new T.VectorKeyframeTrack('mixamorigHips.position', times, pv);
@@ -270,6 +270,11 @@ function applyBb(rig, bb, clips) {
     if (posTr) tr.push(posTr);
     return new T.AnimationClip(name, Tn, tr);
   };
+  bake.A = A; bake.names = names;
+  return bake;
+}
+function applyBb(rig, bb, clips) {
+  const bake = baker(rig, bb), A = bake.A, names = bake.names, UP = /(Spine|Neck|Head|Shoulder|Arm|Hand)/;
   const src = {}; for (const c of bb.animations) src[c.name] = c;
   if (!src.bb_drib || !src.bb_xo) throw new Error('bb clips missing');
   const CH = 40 / 57.3, HD = 0, CHX = 35 / 57.3; // v3u: Rohr upper body leans ~30° at the chest on our rig → back to ~12° (athletic), head rides up with it
@@ -312,4 +317,13 @@ function applyBb(rig, bb, clips) {
   if (typeof window !== 'undefined') window.__bb = BB.info;
 }
 // Dribble clip time for a ball phase: the hand's release (clip hand-minimum) lands on ph = hold (ball leaves the hand).
-export { applyMx2, applyBb, armClampClip };
+// Round 15: Quaternius Universal Animation Library (CC0) locomotion, renamed to mixamorig bones offline
+// (tools/ual_pack.py) and baked here full body, in place (heading removed), loops seam-fixed.
+export const UAL = { on: false };
+function applyUal(rig, ual, clips) {
+  const bake = baker(rig, ual), src = {}; for (const c of ual.animations) src[c.name] = c;
+  for (const [n, loop] of [['ual_idle', true], ['ual_jog', true], ['ual_sprint', true], ['ual_walk', true], ['ual_jump_start', false], ['ual_jump_land', false]])
+    if (src[n]) { clips[n] = bake(src[n], n, false, loop, null, null, true, 0); if (!/[?&]armfix=0/.test(location.search)) armClampClip(clips[n], bake.A); }
+  UAL.on = !!clips.ual_jog;
+}
+export { applyMx2, applyBb, applyUal, armClampClip };

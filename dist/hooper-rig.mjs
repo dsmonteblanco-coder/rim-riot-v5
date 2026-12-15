@@ -4,7 +4,7 @@ import * as T from './vendor/three.module.min.js';
 import { GLTFLoader } from './vendor/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from './vendor/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkeleton } from './vendor/addons/utils/SkeletonUtils.js';
-import { applyMx2, applyBb } from './hooper-retarget.mjs';
+import { applyMx2, applyBb, applyUal } from './hooper-retarget.mjs';
 import { createAthlete as createV5, poseAthlete as poseV5 } from './athlete.mjs';
 
 const HAIR = ['RR_Hair_fade','RR_Hair_short','RR_Hair_crop','RR_Hair_buzz','RR_Hair_twists','RR_Hair_afro','RR_Hair_cornrows','RR_Hair_dreads','RR_Hair_bun','RR_Hair_fadebase'];
@@ -20,6 +20,8 @@ export const hooperReady = (() => {
     const rl = new GLTFLoader(); rl.setMeshoptDecoder(MeshoptDecoder);
     await rl.loadAsync('./assets/v2/hooper_mx2.glb').then(x => applyMx2(g.scene, x, clips)).catch(e => console.warn('mx2 retarget', e));
     await rl.loadAsync('./assets/v2/hooper_bb.glb').then(y => applyBb(g.scene, y, clips)).catch(e => console.warn('bb retarget', e));
+    // Round 15: Quaternius UAL (CC0) jog / sprint / walk for gait variety across the ten players.
+    if (!/[?&]ual=0/.test(location.search)) await rl.loadAsync('./assets/v2/hooper_ual.glb').then(y => applyUal(g.scene, y, clips)).catch(e => console.warn('ual retarget', e));
     // Round 7: keep only rotations (+ Hips.position) so the athletic bone proportions below are not overwritten.
     for (const c of Object.values(clips)) c.tracks = c.tracks.filter(t => t.name.endsWith('.quaternion') || t.name === 'mixamorigHips.position');
     measureGait(g.scene, clips);
@@ -151,7 +153,7 @@ onKits(() => { for (const d of dressed) { const h = d.h; if (h?.numMats) for (co
 function play(h, name, fade = .18, once = false) {
   const next = h.actions[name] || h.actions.idle; if (!next) return;
   if (h.current === next && !once) return;
-  const LOCO = /^(walk|run|sprint)$/, prev = h.current;
+  const LOCO = /^(ual_)?(walk|run|sprint|jog)$/, prev = h.current;
   next.reset(); next.enabled = true;
   // Round 10a: walk/run/sprint swap at the same point of the stride (normalized phase), so feet don't pop.
   if (!once && prev && LOCO.test(name) && LOCO.test(prev.getClip().name)) { const d0 = prev.getClip().duration || 1; next.time = ((prev.time % d0 + d0) % d0) / d0 * next.getClip().duration; }
@@ -201,7 +203,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   else if (p.jump > .08) want = 'jump';
   else if (p.cross > .02) {
     const xo = p.hand < 0 ? 'bb_xo' : 'bb_xo_l'; // v5 flips p.hand when the crossover starts
-    if (has(xo)) { want = xo; scrub = Math.max(0, Math.min(1, 1 - p.cross / CROSS_T)) * h.actions[xo].getClip().duration; }
+    if (has(xo)) { want = xo; scrub = Math.max(0, Math.min(1, 1 - p.cross / (p.crossDur || CROSS_T))) * h.actions[xo].getClip().duration; }
     else want = p.hand < 0 ? 'dribble_l' : 'dribble';
   }
   else if (g.team !== team && (p.guard > .05 || speed > .6) && speed < 3.4) {
@@ -223,6 +225,11 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   else if (speed > (h.gait === 'run' || h.gait === 'sprint' ? 1.45 : 1.9)) want = 'run';
   else if (speed > (h.gait === 'idle' ? .45 : .25)) want = onBall ? (p.hand < 0 && has('dribble_l') ? 'dribble_l' : 'dribble') : 'walk';
   else if (onBall) want = p.hand < 0 && has('dribble_l') ? 'dribble_l' : 'dribble';
+  // Round 15: step-turns. Turning on the spot plays a short stepping cycle instead of a turret rotation.
+  { const y = a.yaw ?? p.face; let dy = y - (h.pyaw ?? y); dy = Math.atan2(Math.sin(dy), Math.cos(dy)); h.pyaw = y;
+    h.turn = (h.turn || 0) + ((dt > 0 ? dy / dt : 0) - (h.turn || 0)) * (1 - Math.exp(-10 * dt)); }
+  h.stepTurn = want === 'idle' && Math.abs(h.turn) > 1.5 && has('walk');
+  if (h.stepTurn) want = 'walk';
   // Round 7: touchdown starts a 0.32 s knee-bend absorb (the old landT path never fired).
   if (h.wasAir && p.jump <= .05) h.landT = .32;
   if (h.landT > 0) h.landT -= dt;
@@ -230,14 +237,18 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   const sliding = want === 'slide_l' || want === 'slide_r';
   const loco = w => w === 'walk' || w === 'run' || w === 'sprint';
   // longer, eased fades between locomotion states and into/out of a stop (was a flat .16 s pop)
-  play(h, want, loco(want) && loco(h.gait) ? .3 : (want === 'idle' && loco(h.gait)) || (loco(want) && h.gait === 'idle') ? .34 : .2);
+  // Round 15: about half the players run on the UAL mocap cycles (different stride, arm carriage and bounce).
+  const useUal = (UALALL || (i * 7 + 3) % 10 < 5) && !h.back && !h.stepTurn && UALMAP[want] && has(UALMAP[want]);
+  const clipW = useUal ? UALMAP[want] : want;
+  play(h, clipW, loco(want) && loco(h.gait) ? .3 : (want === 'idle' && loco(h.gait)) || (loco(want) && h.gait === 'idle') ? .34 : .2);
   h.gait = loco(want) || want === 'idle' ? want : 'other';
   const cur = h.current;
   if (cur) {
     // Round 8: playback = ground speed / the clip's own foot speed (measured at load), so planted feet don't skate.
-    const v0 = GAIT[want];
+    const v0 = GAIT[clipW] ?? GAIT[want];
     if (h.back && g.team !== team && (want === 'run' || want === 'walk')) cur.timeScale = -cl(h.backV / v0 * 1.15, .45, 2.2);
-    else if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = cl(speed / v0, .4, 1.8); // round 11: wider match range = less foot skate
+    else if (h.stepTurn) cur.timeScale = cl(Math.abs(h.turn) * .4, .6, 1.3);
+    else if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = cl(speed / v0 * (h.var?.cad ?? 1), .4, 1.8); // round 11: wider match range = less foot skate
     else cur.timeScale = sliding ? cl(h.slideV / v0, .35, 2.2) : 1;
   }
   // three's mixer skips writing a bone whose track value did not change, so undo last frame's layers first
@@ -254,9 +265,12 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     else if (want === 'dribble' || want === 'dribble_l') bend = .34;
     else if (g.team !== team && (p.guard > .05 || p.handUp)) bend = .5;
     else if (want === 'idle') bend = .12;
+    else if (loco(want)) bend = .05 + .08 * cl((speed - 1.5) / 4, 0, 1); // round 15: knees and hips sink with speed
   }
+  else if (!act && p.jump > .001 && p.jump < .14 && (p.vy || 0) > 0) bend = .42 * (1 - p.jump / .14); // round 15: push-off from a gathered crouch
   stance(h, bend, dt);
   lean(h, a, p, g, dt, speed, sliding, !!act || p.jump > .05 || p.cross > .02 || h.current?.getClip().name.startsWith('bb_'));
+  life(h, a, p, g, i, dt, speed, want, act, ballAt);
   if (g.team === team) h.back = 0;
   const armMode = !act && p.jump > .05 && g.team !== team ? 'contest' : !act && p.handUp && g.team !== team && p.jump <= .05 && !h.back ? 'handup' : act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
   armsAndFeet(h, a, p, dt, armMode);
@@ -327,6 +341,50 @@ function lean(h, a, p, g, dt, speed, sliding, busy) {
   }
 }
 
+// Round 15: life layer. Per-player gait variation (arm carriage, cadence, lean), head tracking the ball,
+// idle breathing and weight shift. Bones touched here are restored every frame with the other layered bones.
+const _lqa = new T.Quaternion(), _lqb = new T.Quaternion(), _lqc = new T.Quaternion(), _lv1 = new T.Vector3(), LUP = new T.Vector3(0, 1, 0), _lax = new T.Vector3();
+function rotWorld(b, axis, ang) {
+  if (!b || !b.parent || !(Math.abs(ang) > 1e-4)) return;
+  b.parent.getWorldQuaternion(_lqa); _lqb.copy(_lqa).multiply(b.quaternion);
+  _lqc.setFromAxisAngle(axis, ang); _lqb.premultiply(_lqc); b.quaternion.copy(_lqa.invert().multiply(_lqb));
+}
+function life(h, a, p, g, i, dt, speed, want, act, ballAt) {
+  if (!(dt > 0) || /[?&]life=0/.test(location.search)) return;
+  const v = h.var ??= (() => { const r = n => { const x = Math.sin((i + 1) * 12.9898 + n * 78.233) * 43758.5453; return x - Math.floor(x); };
+    return { arm: .82 + .36 * r(1), cad: .94 + .12 * r(6), lean: (r(2) - .5) * .07, breath: 3.1 + 1.5 * r(3), ph: 6.283 * r(4), sway: 3 + 2.2 * r(5), hy: 0, hp: 0 }; })();
+  const by = n => h.bones.find(o => o.name === n);
+  h.nk ??= by('mixamorigNeck'); h.hdb ??= by('mixamorigHead'); h.sp2 ??= by('mixamorigSpine2');
+  const yaw = a.yaw ?? p.face, t = g.time ?? 0;
+  // per-player carriage: some run more upright, some lean in
+  h.model.rotation.x += v.lean * cl(speed / 4, 0, 1);
+  // idle life: breathing in the chest and a slow weight shift from foot to foot
+  const still = speed < .45 && !act && !(p.jump > .05);
+  v.idle = (v.idle || 0) + ((still ? 1 : 0) - (v.idle || 0)) * (1 - Math.exp(-3 * dt));
+  if (v.idle > .02) {
+    _lax.set(Math.cos(yaw), 0, -Math.sin(yaw));
+    rotWorld(h.sp2, _lax, -.035 * v.idle * Math.sin(t * 6.283 / v.breath + v.ph));
+    h.model.rotation.z += .022 * v.idle * Math.sin(t * 6.283 / v.sway + v.ph * 1.7);
+  }
+  // head tracks the ball (shooters and the dribbler keep their eyes up/on the rim: the clip owns the head then)
+  const holder = holderOf(g), b = typeof ballAt === 'function' ? ballAt(g) : null;
+  let ty = 0, tp = 0;
+  if (b && !act && holder !== i && h.hdb) {
+    h.hdb.getWorldPosition(_lv1);
+    const dx = b.x - _lv1.x, dz = b.z - _lv1.z;
+    let rel = Math.atan2(dx, dz) - yaw; rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+    const fade = cl((2.4 - Math.abs(rel)) / .5, 0, 1); // ball behind: turn the body, not the neck
+    ty = cl(rel, -1.15, 1.15) * fade; tp = cl(Math.atan2(b.y - _lv1.y, Math.hypot(dx, dz)), -.45, .4) * fade;
+  }
+  const k = 1 - Math.exp(-7 * dt);
+  v.hy += (ty - v.hy) * k; v.hp += (tp - v.hp) * k;
+  if (Math.abs(v.hy) > .003 || Math.abs(v.hp) > .003) {
+    rotWorld(h.nk, LUP, v.hy * .4); rotWorld(h.hdb, LUP, v.hy * .6);
+    _lax.set(Math.cos(yaw + v.hy), 0, -Math.sin(yaw + v.hy));
+    rotWorld(h.nk, _lax, -v.hp * .35); rotWorld(h.hdb, _lax, -v.hp * .65);
+  }
+}
+
 export function hooperDebug() { return dressed.map(d => d.model.userData); }
 
 // Round 7: athlete refinement. (1) Build: longer shins/thighs and forearms, wider shoulders via bone rest
@@ -355,7 +413,7 @@ function athleticBuild(h) {
   const ax = n => { const b = by(n); if (!b) return null; const q = b.parent.getWorldQuaternion(new T.Quaternion()).premultiply(m.getWorldQuaternion(new T.Quaternion()).invert()).invert(); return { b, x: new T.Vector3(1, 0, 0).applyQuaternion(q) }; };
   const legs = ['Left', 'Right'].map(s => ({ up: ax('mixamorig' + s + 'UpLeg'), kn: ax('mixamorig' + s + 'Leg'), ft: ax('mixamorig' + s + 'Foot') }));
   const arms = ARMS.map(by).filter(Boolean);
-  const lb = [...new Set([...legs.flatMap(l => [l.up?.b, l.kn?.b, l.ft?.b]), by('mixamorigSpine1'), by('mixamorigSpine2'), ...arms].filter(Boolean))];
+  const lb = [...new Set([...legs.flatMap(l => [l.up?.b, l.kn?.b, l.ft?.b]), by('mixamorigSpine1'), by('mixamorigSpine2'), by('mixamorigNeck'), by('mixamorigHead'), ...arms].filter(Boolean))];
   h.st = { hips, hp: hips.position.clone(), down, lift: L1 - L0, L: L1, legs, bend: 0, arms, lb, lq: lb.map(b => b.quaternion.clone()) };
 }
 const NOSTANCE = /[?&]stance=0/.test(location.search);
@@ -393,7 +451,9 @@ function followThrough(h, act, want) {
 // the clip: relaxed hang at rest, ready hands on defense, and a gait-synced swing (each arm opposite its
 // leg) that never crosses the midline. Then the lowest foot is pinned to the floor while grounded
 // (removes the floating run and the slide's two-feet-off-the-floor hop).
-const GAIT = { walk: 1.0, run: 3.0, sprint: 4.3, slide_l: 2.1, slide_r: 2.1 };
+const GAIT = { walk: 1.0, run: 3.0, sprint: 4.3, slide_l: 2.1, slide_r: 2.1, ual_walk: 1.0, ual_jog: 3.0, ual_sprint: 4.3 };
+const UALMAP = { walk: 'ual_walk', run: 'ual_jog', sprint: 'ual_sprint' };
+const UALALL = typeof location !== 'undefined' && /[?&]ual=all/.test(location.search);
 function measureGait(scene, clips) {
   try {
     const m = scene, mixer = new T.AnimationMixer(m), B = {}; m.traverse(o => { if (o.isBone) B[o.name] = o; });
@@ -410,6 +470,8 @@ function measureGait(scene, clips) {
     }
     m.updateMatrixWorld(true);
   } catch (e) { console.warn('gait measure', e); }
+  // Round 15: the in-place UAL cycles under-read on this foot-contact probe; keep their playback in a sane band.
+  for (const [n, lo] of [['ual_walk', .9], ['ual_jog', 2.6], ['ual_sprint', 4.0]]) if (!(GAIT[n] >= lo)) GAIT[n] = lo;
   if (typeof window !== 'undefined') window.__gait = { ...GAIT };
 }
 const _v = new T.Vector3(), _v2 = new T.Vector3(), _v3 = new T.Vector3(), _q3 = new T.Quaternion(), _q4 = new T.Quaternion(), _qa = new T.Quaternion();
@@ -436,7 +498,7 @@ function armsAndFeet(h, a, p, dt, mode) {
   A.w += ((mode ? 1 : 0) - A.w) * (1 - Math.exp(-10 * dt));
   if (A.w > .01 && !/[?&]arms=0/.test(location.search)) {
     const yaw = a.yaw ?? 0, fx = Math.sin(yaw), fz = Math.cos(yaw), lx = Math.cos(yaw), lz = -Math.sin(yaw); // world forward / model +X
-    const amp = { walk: .32, run: .6, sprint: .8 }[mode] || 0, flex = { walk: .22, run: .85, sprint: 1.0 }[mode] || 0; // round 11: less elbow (forearms read as 'zombie' at 90°)
+    const amp = ({ walk: .32, run: .6, sprint: .8 }[mode] || 0) * (h.var?.arm ?? 1), flex = { walk: .22, run: .85, sprint: 1.0 }[mode] || 0; // round 11: less elbow (forearms read as 'zombie' at 90°)
     // gait phase: how far the right thigh is ahead of the left (antisymmetric, so the arms always counter-swing)
     let ph = 0;
     if (amp) { const t0 = A.sides[0], t1 = A.sides[1]; const fwd = S => S.hip && S.kn ? (_v.subVectors(S.kn.getWorldPosition(_v2), S.hip.getWorldPosition(_v3)), (_v.x * fx + _v.z * fz) / Math.max(.1, _v.length())) : 0; ph = cl((fwd(t0) - fwd(t1)) / .7, -1, 1); h.gph = ph * amp; }
@@ -564,6 +626,7 @@ function ikArm(S, target, pole, w) {
 function palmOffset(S) { // wrist -> palm centre (toward the middle knuckle), world
   const m = S.mid || S.hd; return m.getWorldPosition(new T.Vector3()).sub(S.hd.getWorldPosition(new T.Vector3())).multiplyScalar(.7);
 }
+const QA_GAP = typeof location !== 'undefined' && /[?&]qagap=1/.test(location.search);
 function ballContact(h, a, p, g, i, team, act, ballAt, dt) {
   a.ballOverride = null;
   const A = h.st?.armRig; if (!A || typeof ballAt !== 'function' || /[?&]ballhand=0/.test(location.search)) return;
@@ -587,14 +650,30 @@ function ballContact(h, a, p, g, i, team, act, ballAt, dt) {
     a.ballOverride = c; return;
   }
   const pole = sg => new T.Vector3(.75 * sg * lx - .3 * fx, -.6, .75 * sg * lz - .3 * fz).normalize();
-  if (holder === i && ball.y < ry + .82 && !act) {
-    // dribble: keep the ball outside the hip/thigh, hand meets the top of the ball
+  const moving = p.cross > .001 || !!p.move;
+  if (holder === i && !act && (ball.y < ry + .82 || moving && ball.y < ry + 1.05)) {
+    // dribble: keep the ball outside the hip/thigh, hand meets the top of the ball.
+    // Round 15: during a dribble move the sim's ball path (between the legs, behind the back, spin) is kept as is,
+    // so the ball no longer snaps across the midline; the owning hand follows it the whole way.
     const sg = side >= 0 ? 1 : -1, S = sg > 0 ? A.sides[0] : A.sides[1];
-    const sd = sg * cl(Math.abs(side), .27, .4), fr = cl(front, .1, .3); // round 11: ball at the hip, not floating in front
-    ball.set(rx + lx * sd + fx * fr, ball.y, rz + lz * sd + fz * fr);
-    const top = _t.set(ball.x, cl(ball.y + BR + .02, ry + .62, ry + 1.02), ball.z).clone().sub(palmOffset(S));
-    ikArm(S, top, pole(sg), 1);
-    a.ballOverride = ball; return;
+    if (!moving) {
+      const sd = sg * cl(Math.abs(side), .27, .4), fr = cl(front, .1, .3); // round 11: ball at the hip, not floating in front
+      ball.set(rx + lx * sd + fx * fr, ball.y, rz + lz * sd + fz * fr);
+    }
+    const top = _t.set(ball.x, cl(ball.y + BR + .02, ry + .5, ry + 1.12), ball.z).clone().sub(palmOffset(S));
+    const behind = front < -.05;
+    ikArm(S, top, behind ? new T.Vector3(sg * lx + .4 * fx, -.5, sg * lz + .4 * fz).normalize() : pole(sg), 1);
+    // Round 15: in the upper part of the bounce the ball is carried by the palm (hand bone + palm offset), so the
+    // hand and ball never show a gap at the push / receive, whatever the arm's reach is on that frame.
+    h.model.updateMatrixWorld(true);
+    const palm = S.hd.getWorldPosition(new T.Vector3()).add(palmOffset(S));
+    const wC = cl((ball.y - ry - .42) / .24, 0, 1), wS = wC * wC * (3 - 2 * wC);
+    if (wS > 0) ball.lerp(_p.copy(palm).add(_d.set(0, -(BR + .012), 0)), wS);
+    a.ballOverride = ball;
+    if (QA_GAP) { // QA: palm-to-ball surface gap whenever the ball should be in the hand (upper part of the bounce)
+      if (ball.y > ry + .62) { const gp = Math.max(0, palm.distanceTo(ball) - BR - .03); const q = (window.__rrGap ??= { n: 0, max: 0, sum: 0, over: 0 }); q.n++; q.sum += gp; q.max = Math.max(q.max, gp); if (gp > .06) q.over++; (window.__rrGapLog ??= []).push([+(ball.y - ry).toFixed(2), +(palm.y - ry).toFixed(2), +gp.toFixed(3), +side.toFixed(2), +front.toFixed(2), moving ? 1 : 0, +(palm.x-ball.x).toFixed(2), +(palm.z-ball.z).toFixed(2)]); if (window.__rrGapLog.length > 400) window.__rrGapLog.shift(); }
+    }
+    return;
   }
   // hold / catch / rebound / inbound / free-throw setup: both palms on the sides of the ball
   const d = ball.distanceTo(_t.set(rx, ry + 1.2, rz));

@@ -83,6 +83,7 @@ const solidNet=new T.LineBasicMaterial({color:0xe2e9dd,transparent:true,opacity:
 // border, shooter's square and bottom pad, orange breakaway rim on a flange, and a white mesh net (one textured
 // mesh, alpha-tested, deformed by updateNet). A handful of draws; no lights, no extra passes.
 let netTex=null;
+let netSway={on:false,t:0,far:false}; // round 15: net keeps swaying after the flight ends
 const QACAM=typeof location!=='undefined'&&/[?&]qacam=/.test(location.search)?new URLSearchParams(location.search).get('qacam').split(',').map(Number):null;
 function netTexture(){
  if(netTex)return netTex;
@@ -304,7 +305,7 @@ export function createScene(canvas){
  ball.material.emissive.setHex(hot?0xff4b09:0);
  ball.material.emissiveIntensity=hot?.47+.09*Math.sin(g.time*18):0;
  const spin=spinFromTravel(cut||sample?.cut?null:renderedBall,ball.position,dt,!!motionShot);
- const body=motionShot?.body;
+ const body=motionShot?.body??(g.loose&&g.loose.wx!=null?g.loose:null); // round 15: loose balls show their real spin too
  if(body&&body.wx!=null){ball.rotation.x+=body.wx*Math.min(dt,.05);ball.rotation.z+=body.wz*Math.min(dt,.05);} // round 13: show the real backspin
  else{ball.rotation.x+=spin.x;ball.rotation.z+=spin.z;}
  renderedBall=ball.visible?{x:ball.position.x,y:ball.position.y,z:ball.position.z}:null;
@@ -316,8 +317,11 @@ export function createScene(canvas){
   ballShadow.material.opacity=.64/(1+.94*h);
  }
  const impulse=netImpulse(motionShot);
- updateNet(hoop.net,hoop.rest,motionShot?.far?0:impulse);
- updateNet(farNet,hoop.rest,motionShot?.far?impulse:0);
+ if(impulse>0&&!netSway.on)netSway={on:true,t:0,far:!!motionShot?.far};
+ if(netSway.on){netSway.t+=Math.min(dt,.05);if(netSway.t>1.7&&!impulse)netSway.on=false;}
+ const swT=netSway.on?netSway.t:null;
+ updateNet(hoop.net,hoop.rest,netSway.far?0:impulse,netSway.far?null:swT);
+ updateNet(farNet,hoop.rest,netSway.far?impulse:0,netSway.far?swT:null);
   const pan=clamp(b.z+1.65,-3.8,5.2);
   const toX=clamp(b.x*.32,-1.9,1.7);
   const vf=g.match&&!showcase&&!angleMode?broadcastFov(camera.aspect):camera.aspect<1?72:51;
@@ -363,7 +367,7 @@ export function createScene(canvas){
   }
   else if(angleMode){camP.lerp(V(target.x*.21,5.28,8.7+pan*.28),f);camT.lerp(V(toX,1.0,-2.06+pan*.48),f);}
   else{camP.lerp(V(11.35+toX*.26,5.82,1.82+pan*.74),f);camT.lerp(V(-.24+toX*.70,1.03,-1.69+pan*.65),f);}
-  if(QACAM){camP.set(QACAM[0],QACAM[1],QACAM[2]);camT.set(QACAM[3],QACAM[4],QACAM[5]);}
+  {const Q=QACAM||(typeof window!=="undefined"&&window.__qacam);if(Q){camP.set(Q[0],Q[1],Q[2]);camT.set(Q[3],Q[4],Q[5]);}}
   camera.position.copy(camP);camera.lookAt(camT);
   flames.draw(b,camera,g.time,hot,g.flight?.body??g.players[hotOwner],g.match?.fire?.at??-10);
   renderer.render(scene,camera);

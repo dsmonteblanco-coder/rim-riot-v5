@@ -12,12 +12,15 @@ import {startThumb,moveThumb,sampleThumb} from './thumb-stick.mjs';
 import {actionDock,dockOcclusion,bindHoldEnd} from './touch-layout.mjs';
 import {beginDrill,drillInput} from './drive-benchmark.mjs';
 import {createScene} from './scene.mjs';
+import {swipeMove} from './dribble-moves.mjs';
 import {newGame,ROSTER,STEP,clamp,tick,ballAt,say,shootingDown,shootingUp,cancelShot,readShot,quickStop,driveFinish,dribbleMove,stealBall,startDefense,startMatch,passBest,resumePeriod,releaseShootInput,switchDefender} from './rules.mjs';
 const $=id=>document.getElementById(id);
 const court=$('court'),menu=$('overlay'),main=$('primary'),restart=$('restart'),control=$('actions'),stick=$('stick'),shot=$('shot'),sprint=$('sprint');
 const keys=new Set(),label=shot.querySelector('b'),hint=shot.querySelector('small');
 let heldShot=null,showPose='stance',previousBody=false;
 let slow=false,courtTap=null,previous=null,lastFire=0,audioPlayed=0;
+const MOVE_LABEL={cross:'CROSSOVER',btl:'BETWEEN THE LEGS',btb:'BEHIND THE BACK',hesi:'HESITATION',spin:'SPIN MOVE',stepback:'STEP-BACK'};
+const QASLOW=+((typeof location!=="undefined"&&location.search.match(/[?&]qaslow=([0-9.]+)/))||[0,1])[1]||1; // QA only: slow time for capture strips
 const budget=makeBudget();
 let g=newGame(),view=null,state='menu',coverage='drop',thumb=null,sprintFinger=null,shotFinger=null,boost=false,last=0,carry=0,drawn=0,lastCall=0,currentMessage='';
 function title(t,sub){$('title').textContent=t;$('lead').textContent=sub;}
@@ -53,7 +56,7 @@ function menuState(kind){
 function start(drill=null,defense=false){
  view?.setShowcase(false);
  slow=false;$('slowMo').setAttribute('aria-pressed','false');
- clear();lastFire=0;audioPlayed=0;armFireAudio();g=newGame(coverage,drill?false:$('forceMiss').checked,drill&&drill!=='manual'?()=>.45:Math.random);if(defense)startDefense(g);else if(drill==='possession')beginPossessionReplay(g);else if(drill==='contact')beginContactRep(g);else if(!drill)startMatch(g,{seconds:Number($('gameLength').value)});if(drill==='chain'){beginChain(g);say(g,'ONE CONTINUOUS DRIVE','Watch the hand change, gather, finish and first recovery step.');}else if(drill&&!['contact','possession'].includes(drill)){beginDrill(g,drill==='manual',drill==='legacy');say(g,drill==='manual'?'YOUR REP':drill==='legacy'?'PREVIOUS STOP':'MOVING PULL-UP',drill==='manual'?'Hold Shoot while driving to gather through the stop.':drill==='legacy'?'Brake first, then gather.':'Gather while the feet are still planting.');}view.reset();carry=0;previous=null;state='play';lastCall=0;menu.hidden=true;update();
+ clear();lastFire=0;audioPlayed=0;armFireAudio();g=newGame(coverage,drill?/[?&]qamiss=1/.test(location.search):$('forceMiss').checked,drill&&drill!=='manual'?()=>.45:Math.random);if(defense)startDefense(g);else if(drill==='possession')beginPossessionReplay(g);else if(drill==='contact')beginContactRep(g);else if(!drill)startMatch(g,{seconds:Number($('gameLength').value)});if(drill==='chain'){beginChain(g);say(g,'ONE CONTINUOUS DRIVE','Watch the hand change, gather, finish and first recovery step.');}else if(drill&&!['contact','possession'].includes(drill)){beginDrill(g,drill==='manual',drill==='legacy');say(g,drill==='manual'?'YOUR REP':drill==='legacy'?'PREVIOUS STOP':'MOVING PULL-UP',drill==='manual'?'Hold Shoot while driving to gather through the stop.':drill==='legacy'?'Brake first, then gather.':'Gather while the feet are still planting.');}view.reset();carry=0;previous=null;state='play';lastCall=0;menu.hidden=true;update();
 }
 function pause(){if(state==='showcase'){view?.setShowcase(false);menuState('menu');return;}if(state==='play')menuState('pause');else if(state==='pause'){state='play';menu.hidden=true;last=0;carry=0;update();}}
 main.addEventListener('click',()=>{
@@ -121,9 +124,9 @@ actionViewport?.addEventListener('scroll',placeActionDock);
 addEventListener('resize',placeActionDock);
 placeActionDock();
 const isPlay=()=>state==='play';
-function act(name){
+function act(name,kind,dir){
  if(!isPlay())return;
- if(name==='finish')driveFinish(g);else if(name==='dribble')dribbleMove(g);else if(name==='steal')stealBall(g);else if(name==='pass')passBest(g,getInput(true));
+ if(name==='finish')driveFinish(g);else if(name==='dribble')dribbleMove(g,kind||'cross',dir??null);else if(name==='steal')stealBall(g);else if(name==='pass')passBest(g,getInput(true));
  update();
 }
 // Discrete actions use the state on press, not finger-up. Keep a
@@ -131,15 +134,18 @@ function act(name){
 for(const [id,action] of [['finish','finish'],['dribbleMove','dribble'],['steal','steal'],['pass','pass']]){
  bindPressAction($(id),isPlay,()=>act(action));
 }
-// v2 SWIPE zone: tap = crossover, double tap = behind the back, swipe up = hesi, down = between the legs; sideways = crossover. Offense only.
+// SWIPE zone (round 15): tap = crossover, double tap = behind the back, swipe up = hesitation / in-and-out,
+// down = step-back, diagonal down = between the legs, sideways = crossover, long sideways swipe = spin that way. Offense only.
+
 {const z=$('swipezone');let sw={id:null,x:0,y:0,t:0,lastTap:-1e9};
  z.addEventListener('pointerdown',e=>{e.preventDefault();sw.id=e.pointerId;sw.x=e.clientX;sw.y=e.clientY;sw.t=performance.now();z.classList.add('down');cap(z,e.pointerId);});
  const end=e=>{if(e.pointerId!==sw.id)return;sw.id=null;z.classList.remove('down');
   if(!isPlay()||control.dataset.side!=='offense')return;
   const dx=e.clientX-sw.x,dy=e.clientY-sw.y,d=Math.hypot(dx,dy),now=performance.now();
-  if(d<22)sw.lastTap=now-sw.lastTap<320?-1e9:now;
+  const gap=now-sw.lastTap;
+  if(d<22)sw.lastTap=gap<320?-1e9:now;
   else if(now-sw.t>600)return;
-  act('dribble');};
+  act('dribble',swipeMove(dx,dy,gap),dx<0?-1:1);};
  z.addEventListener('pointerup',end);z.addEventListener('pointercancel',e=>{if(e.pointerId===sw.id){sw.id=null;z.classList.remove('down');}});
 }
 const cap=(node,pointer)=>{try{node.setPointerCapture(pointer);}catch{}};
@@ -210,13 +216,13 @@ court.addEventListener('pointerup',e=>{
  if(receiver!==null&&switchDefender(g,receiver))update();
 });
 court.addEventListener('pointercancel',()=>{courtTap=null;});
-const valid=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowLeft','ArrowDown','ArrowRight','ShiftLeft','ShiftRight','KeyV','KeyF','KeyP','Space','Escape','KeyC']);
+const valid=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowLeft','ArrowDown','ArrowRight','ShiftLeft','ShiftRight','KeyV','KeyF','KeyP','Space','Escape','KeyC','Digit1','Digit2','Digit3','Digit4','Digit5','Digit6']);
 addEventListener('keydown',e=>{
  if(!valid.has(e.code))return;
  if(e.code==='Escape'&&(state==='play'||state==='pause'||state==='showcase')){e.preventDefault();if(!e.repeat)pause();return;}
  if(!isPlay())return;
  armFireAudio();e.preventDefault();if(e.repeat)return;keys.add(e.code);
- if(e.code==='KeyV')act('finish');if(e.code==='KeyF')act(g.team===1?'steal':'dribble');
+ if(e.code==='KeyV')act('finish');{const k=['cross','btl','btb','hesi','spin','stepback'][+e.code.slice(5)-1];if(e.code.startsWith('Digit')&&k)act('dribble',k);}if(e.code==='KeyF')act(g.team===1?'steal':'dribble');
  if(e.code==='KeyP')act('pass');
  if(e.code==='KeyC')say(g,view.toggleCamera(),'CAMERA');
  if(e.code==='Space'){beginHeldShot('keyboard');update();}
@@ -278,7 +284,7 @@ function update(){
  $('player').textContent=ROSTER[g.user].toUpperCase();
  const viewShot=live?readShot(g):null;
  $('cue').textContent=ft?(mode==='free throw setup'?'SETTING THE LANE':'FREE THROW '+(ft.total-ft.left+1)+' / '+ft.total):g.match?.pendingFoul?'SHOOTING FOUL':mode==='tip'?'JUMP BALL':mode==='team pass'?'PASS IN FLIGHT':rep?'LIVE REBOUND':mode==='inbound'?'INBOUND':br?'GET BACK':defense?'STAY IN FRONT':
-  pivot?'PIVOT · PASS OR SHOOT':live&&g.players[g.handler].cross>.10?'CROSSOVER':mode==='shot'?'SHOT AWAY':(mode==='pass'||mode==='team pass')?'PASS IN FLIGHT':drill&&!drill.manual?'BROADCAST BENCHMARK':
+  pivot?'PIVOT · PASS OR SHOOT':live&&(g.players[g.handler].cross>.10||g.players[g.handler].move)?MOVE_LABEL[g.players[g.handler].move?.kind||'cross']:mode==='shot'?'SHOT AWAY':(mode==='pass'||mode==='team pass')?'PASS IN FLIGHT':drill&&!drill.manual?'BROADCAST BENCHMARK':
   viewShot?.range<2.2?'FINISH AT THE RIM':viewShot?.contest>.37?'PRESSURE':'ATTACK';
  $('home').textContent=String(g.score[0]);$('away').textContent=String(g.score[1]);
  $('clock').textContent=ft?'FREE THROWS':cGame?'SHOT '+String(Math.ceil(g.clock)).padStart(2,'0'):rep||br?'LIVE':String(Math.ceil(g.clock)).padStart(2,'0');
@@ -310,7 +316,7 @@ function frame(ts){
  const gap=last?ts-last:0,elapsed=frameDelta(last,ts);last=ts;
  if(document.hidden||!view)return;
  if(isPlay()){
-  carry+=elapsed*(slow?.5:1);const input=getInput();
+  carry+=elapsed*(slow?.5:1)*(window.__qaslow??QASLOW);const input=getInput();
   while(carry>=STEP){
    if(g.mode==='over')break;
    if(g.match&&carry<STEP*2)previous=captureFrame(g,ballAt(g),previous);
@@ -321,7 +327,7 @@ function frame(ts){
   else if(g.mode==='period break'){update();menuState('period');}
  }
  if(isPlay()&&g.match&&observeFrame(budget,gap))view.setBudget(budget.level);
- view.draw(g,elapsed*(slow?.5:1),!isPlay()&&state!=='showcase',
+ view.draw(g,elapsed*(slow?.5:1)*(window.__qaslow??QASLOW),!isPlay()&&state!=='showcase',
   isPlay()&&g.match?previous:null,carry/STEP);
  if(++drawn%3===0||g.charge||g.mode!==paintMode||g.handler!==paintHandler){
   paintMode=g.mode;paintHandler=g.handler;update();
