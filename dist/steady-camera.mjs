@@ -5,9 +5,9 @@
 import {COURT_MIRROR} from './ball-physics.mjs';
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
 const mix=(a,b,t)=>a+(b-a)*t;
-export const RAIL={x:1,y:.435,z:.226};
+export const RAIL={x:1,y:.49,z:.226}; // round 16: ~25.5 deg down like the 2K default broadcast cam (was 23)
 const RN=Math.hypot(RAIL.x,RAIL.y,RAIL.z);
-export const STEADY={dist:10.2,lookY:1.15,deadZ:1.35,freqZ:.62,freqX:.42,minZ:-1.4,maxZ:COURT_MIRROR+1.4,maxX:1.1};
+export const STEADY={dist:10.9,lookY:1.15,deadZ:1.35,freqZ:.62,freqX:.42,minZ:-1.4,maxZ:COURT_MIRROR+1.4,maxX:1.1};
 function spring(s,key,target,dt,freq){
  const w=freq*Math.PI*2,v=s['v'+key]||0,e=s[key]-target,ex=Math.exp(-w*dt),tmp=(v+w*e)*dt;
  s['v'+key]=(v-w*tmp)*ex;s[key]=target+(e+tmp)*ex;

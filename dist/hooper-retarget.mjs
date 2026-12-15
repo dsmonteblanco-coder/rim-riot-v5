@@ -217,15 +217,17 @@ function baker(rig, bb) {
     }
     if (full && yawAt != null) { // remove the actor's heading every frame (curved layup approach; the game owns facing)
       const Y = new T.Vector3(0, 1, 0), WAhi = WA.mixamorigHips.clone().invert();
-      let prev = null;
+      let prev = null; const yaws = [];
       for (const Gm of frames) {
         const fv = new T.Vector3(0, 0, 1).applyQuaternion(WAhi).applyQuaternion(Gm.mixamorigHips);
         let yaw = Math.atan2(fv.x, fv.z);
         if (prev != null) { while (yaw - prev > Math.PI) yaw -= 2 * Math.PI; while (yaw - prev < -Math.PI) yaw += 2 * Math.PI; }
-        prev = yaw;
-        const Ry = new T.Quaternion().setFromAxisAngle(Y, -yaw);
-        for (const n of names) Gm[n].premultiply(Ry);
+        prev = yaw; yaws.push(yaw);
       }
+      // Round 16: yawAt 'mean' removes only the take's average heading, so the natural pelvis swivel of a
+      // locomotion cycle survives (per-frame removal froze the hips).
+      const mean = yaws.reduce((a, b) => a + b, 0) / Math.max(1, yaws.length);
+      frames.forEach((Gm, k) => { const Ry = new T.Quaternion().setFromAxisAngle(Y, -(yawAt === 'mean' ? mean : yaws[k])); for (const n of names) Gm[n].premultiply(Ry); });
     }
     // chestT = back-rotation of the upper trunk (rad), calibrated in game: hips→neck pitch drops ~0.55° per degree.
     const cP = chestT ? -chestT : 0, hP = 0;
@@ -326,4 +328,24 @@ function applyUal(rig, ual, clips) {
     if (src[n]) { clips[n] = bake(src[n], n, false, loop, null, null, true, 0); if (!/[?&]armfix=0/.test(location.search)) armClampClip(clips[n], bake.A); }
   UAL.on = !!clips.ual_jog;
 }
-export { applyMx2, applyBb, applyUal, armClampClip };
+// Round 16: generic mocap pack. Any GLB whose bones use mixamorig names (CMU BVH via tools/cmu_to_glb.py, or a
+// Mixamo FBX re-exported to GLB) is rest-corrected and baked onto the hooper rig here: full body, loop seam spread,
+// average heading removed (the game owns facing), arms clamped to human limits. opts[name].mirror adds name+'_m'.
+export const MOCAP = { on: false, clips: [] };
+function applyMocap(rig, gltf, clips, opts = {}, fileName = null) {
+  const bake = baker(rig, gltf);
+  // a single-take file is named after the file (Blender's glTF export calls it 'Animation')
+  if (fileName && gltf.animations.length === 1) gltf.animations[0].name = fileName;
+  // Round 16: stride matching from the take's real travel: opts.meta[name] = { speed (m/s, actor units), leg (actor
+  // thigh+shin) } written by tools/cmu_to_glb.py; scaled by our leg length = ground speed at timeScale 1.
+  const AB = bake.A, wp = o => o.getWorldPosition(new T.Vector3());
+  const leg = wp(AB.mixamorigLeftUpLeg).distanceTo(wp(AB.mixamorigLeftLeg)) + wp(AB.mixamorigLeftLeg).distanceTo(wp(AB.mixamorigLeftFoot));
+  for (const c of gltf.animations) { const m = opts.meta?.[c.name]; if (m?.speed && m.leg) (MOCAP.speed ??= {})[c.name] = m.speed * leg / m.leg; }
+  for (const c of gltf.animations) {
+    const o = opts[c.name] || {};
+    const k = bake(c, c.name, false, o.loop !== false, null, null, true, 'mean'); armClampClip(k, bake.A); clips[c.name] = k; MOCAP.clips.push(c.name);
+    if (o.mirror) { const m = bake(c, c.name + '_m', true, o.loop !== false, null, null, true, 'mean'); armClampClip(m, bake.A); clips[m.name] = m; MOCAP.clips.push(m.name); if (MOCAP.speed?.[c.name]) MOCAP.speed[m.name] = MOCAP.speed[c.name]; }
+  }
+  MOCAP.on = MOCAP.clips.length > 0;
+}
+export { applyMx2, applyBb, applyUal, applyMocap, armClampClip };

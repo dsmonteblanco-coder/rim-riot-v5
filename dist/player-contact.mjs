@@ -68,6 +68,26 @@ export function solvePlayerContacts(players,dt,far,on=-1){
    addHit(a,-nx,-nz,impulse*aw,i===on);addHit(b,nx,nz,impulse*bw,j===on);
   }
  }
+ hardSeparate(players,far);
+}
+// Round 16: after the soft (springy) passes, no two bodies may stay inside each other. Resolve whatever overlap is
+// left beyond a 2 cm skin, mass-weighted, so drivers can't clip through a chest and a crowd under the rim can't
+// merge into one blob. Positional only (no velocity kick), so it adds no jitter; runs every tick at any frame rate.
+export function hardSeparate(players,far){
+ for(let it=0;it<3;it++){
+  let moved=false;
+  for(let i=0;i<players.length;i++)for(let j=i+1;j<players.length;j++){
+   const a=players[i],b=players[j],height=Math.abs((a.jump??0)-(b.jump??0));
+   if(height>.81||a.apron||b.apron)continue;
+   const x=b.x-a.x,z=b.z-a.z,ds=x*x+z*z;if(ds>.64)continue;
+   const d=Math.sqrt(ds),nx=d>1e-4?x/d:((i+j)&1?1:0),nz=d>1e-4?z/d:(nx?0:1);
+   const radius=(supportRadius(a,nx,nz)+supportRadius(b,nx,nz))*(1-.36*height);
+   const over=radius-.02-d;if(over<=0)continue;
+   const ma=mass(a),mb=mass(b),aw=mb/(ma+mb),bw=1-aw;
+   a.x-=nx*over*aw;a.z-=nz*over*aw;b.x+=nx*over*bw;b.z+=nz*over*bw;court(a,far);court(b,far);moved=true;
+  }
+  if(!moved)break;
+ }
 }
 // Motion-authored layups/pull-ups keep their tangent and vertical arc, but
 // cannot keep moving through a chest that absorbed the last step's momentum.

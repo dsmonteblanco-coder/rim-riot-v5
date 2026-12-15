@@ -4,7 +4,7 @@ import * as T from './vendor/three.module.min.js';
 import { GLTFLoader } from './vendor/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from './vendor/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkeleton } from './vendor/addons/utils/SkeletonUtils.js';
-import { applyMx2, applyBb, applyUal } from './hooper-retarget.mjs';
+import { applyMx2, applyBb, applyUal, applyMocap, MOCAP } from './hooper-retarget.mjs';
 import { createAthlete as createV5, poseAthlete as poseV5 } from './athlete.mjs';
 
 const HAIR = ['RR_Hair_fade','RR_Hair_short','RR_Hair_crop','RR_Hair_buzz','RR_Hair_twists','RR_Hair_afro','RR_Hair_cornrows','RR_Hair_dreads','RR_Hair_bun','RR_Hair_fadebase'];
@@ -21,7 +21,19 @@ export const hooperReady = (() => {
     await rl.loadAsync('./assets/v2/hooper_mx2.glb').then(x => applyMx2(g.scene, x, clips)).catch(e => console.warn('mx2 retarget', e));
     await rl.loadAsync('./assets/v2/hooper_bb.glb').then(y => applyBb(g.scene, y, clips)).catch(e => console.warn('bb retarget', e));
     // Round 15: Quaternius UAL (CC0) jog / sprint / walk for gait variety across the ten players.
-    if (!/[?&]ual=0/.test(location.search)) await rl.loadAsync('./assets/v2/hooper_ual.glb').then(y => applyUal(g.scene, y, clips)).catch(e => console.warn('ual retarget', e));
+    if (/[?&]ual=(1|all)/.test(location.search)) await rl.loadAsync('./assets/v2/hooper_ual.glb').then(y => applyUal(g.scene, y, clips)).catch(e => console.warn('ual retarget', e));
+    // Round 16: CMU Graphics Lab mocap (real run, jog, backpedal and side-shuffle cycles), on by default (?mocap=0 = off).
+    if (!/[?&]mocap=0/.test(location.search)) {
+      const meta = await fetch('./assets/v2/mocap/manifest.json').then(r => r.json()).catch(() => ({}));
+      for (const n of ['cmu_run', 'cmu_jog', 'cmu_back', 'cmu_side'])
+        await rl.loadAsync('./assets/v2/mocap/' + n + '.glb').then(y => applyMocap(g.scene, y, clips, { cmu_side: { mirror: true }, meta }, n)).catch(e => console.warn('mocap', n, e));
+      // defenders' backpedal and slide: legs/hips/trunk from the take, arms held from the idle (the arm layer owns them)
+      for (const n of ['cmu_back', 'cmu_side', 'cmu_side_m']) if (clips[n] && clips.idle) {
+        const c = clips[n], keep = c.tracks.filter(t => !/(Shoulder|Arm|Hand)/.test(t.name));
+        for (const t of clips.idle.tracks) if (/(Shoulder|Arm|Hand).*\.quaternion$/.test(t.name)) { const v = Array.from(t.values.slice(0, 4)); keep.push(new T.QuaternionKeyframeTrack(t.name, [0, c.duration], v.concat(v))); }
+        c.tracks = keep;
+      }
+    }
     // Round 7: keep only rotations (+ Hips.position) so the athletic bone proportions below are not overwritten.
     for (const c of Object.values(clips)) c.tracks = c.tracks.filter(t => t.name.endsWith('.quaternion') || t.name === 'mixamorigHips.position');
     measureGait(g.scene, clips);
@@ -153,12 +165,18 @@ onKits(() => { for (const d of dressed) { const h = d.h; if (h?.numMats) for (co
 function play(h, name, fade = .18, once = false) {
   const next = h.actions[name] || h.actions.idle; if (!next) return;
   if (h.current === next && !once) return;
-  const LOCO = /^(ual_)?(walk|run|sprint|jog)$/, prev = h.current;
+  const LOCO = /^(ual_|cmu_)?(walk|run|sprint|jog|back|side|side_m)$/, prev = h.current;
   next.reset(); next.enabled = true;
   // Round 10a: walk/run/sprint swap at the same point of the stride (normalized phase), so feet don't pop.
-  if (!once && prev && LOCO.test(name) && LOCO.test(prev.getClip().name)) { const d0 = prev.getClip().duration || 1; next.time = ((prev.time % d0 + d0) % d0) / d0 * next.getClip().duration; }
+  // Round 16: phase sync on the measured left-foot lift-off of each cycle (not raw normalized time), so the
+  // same foot is in the air before and after the switch whatever clip family it comes from.
+  if (!once && prev && LOCO.test(name) && LOCO.test(prev.getClip().name)) { const pn = prev.getClip().name, d0 = prev.getClip().duration || 1, ph = ((prev.time % d0 + d0) % d0) / d0 - (GPH[pn] || 0) + (GPH[name] || 0); next.time = (ph - Math.floor(ph)) * next.getClip().duration; }
   if (once) { next.setLoop(T.LoopOnce, 1); next.clampWhenFinished = true; } else next.setLoop(T.LoopRepeat, Infinity);
-  if (h.current && h.current !== next) next.crossFadeFrom(h.current, fade, false);
+  // Round 16: inertialization between locomotion/idle states: switch at once, then decay the pose offset
+  // (old pose - new pose) to zero over ~0.24 s. No two-clip average, so no mushy mid-blend poses or foot slide.
+  const INL = /^(idle|(ual_|cmu_)?(walk|run|sprint|jog|back|side|side_m)|slide_[lr])$/;
+  if (INERT && !once && prev && prev !== next && h.st && INL.test(name) && INL.test(prev.getClip().name)) { prev.stop(); h.inert = { t: 0, T: Math.max(.2, fade * .8), off: null }; }
+  else if (h.current && h.current !== next) { h.inert = null; next.crossFadeFrom(h.current, fade, false); }
   next.play(); h.current = next;
 }
 
@@ -239,29 +257,41 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   // longer, eased fades between locomotion states and into/out of a stop (was a flat .16 s pop)
   // Round 15: about half the players run on the UAL mocap cycles (different stride, arm carriage and bounce).
   const useUal = (UALALL || (i * 7 + 3) % 10 < 5) && !h.back && !h.stepTurn && UALMAP[want] && has(UALMAP[want]);
-  const clipW = useUal ? UALMAP[want] : want;
-  play(h, clipW, loco(want) && loco(h.gait) ? .3 : (want === 'idle' && loco(h.gait)) || (loco(want) && h.gait === 'idle') ? .34 : .2);
+  // Round 16: CMU mocap cycles drive run/jog, the real backpedal and the defensive side-shuffle when loaded.
+  let mo = null;
+  if (!useUal && !h.stepTurn) {
+    if (h.back && g.team !== team && has('cmu_back') && (want === 'walk' || want === 'run')) mo = 'cmu_back';
+    else if ((want === 'slide_r' || want === 'slide_l') && has('cmu_side') && has('cmu_side_m')) { const r = GDIR.cmu_side === (GDIR.slide_r ?? -1) ? 'cmu_side' : 'cmu_side_m'; mo = want === 'slide_r' ? r : (r === 'cmu_side' ? 'cmu_side_m' : 'cmu_side'); }
+    else if (want === 'run' && has('cmu_run')) { h.cmuFast = speed > (h.cmuFast ? 3.2 : 3.6); mo = h.cmuFast || !has('cmu_jog') ? 'cmu_run' : 'cmu_jog'; }
+  }
+  const clipW = useUal ? UALMAP[want] : mo || want;
+  play(h, clipW, clipW.startsWith('bb_') && !clipW.startsWith('bb_xo') ? .3 : loco(want) && loco(h.gait) ? .3 : (want === 'idle' && loco(h.gait)) || (loco(want) && h.gait === 'idle') ? .34 : .2);
   h.gait = loco(want) || want === 'idle' ? want : 'other';
   const cur = h.current;
   if (cur) {
     // Round 8: playback = ground speed / the clip's own foot speed (measured at load), so planted feet don't skate.
     const v0 = GAIT[clipW] ?? GAIT[want];
-    if (h.back && g.team !== team && (want === 'run' || want === 'walk')) cur.timeScale = -cl(h.backV / v0 * 1.15, .45, 2.2);
+    if (clipW === 'cmu_back') cur.timeScale = cl(h.backV / v0, .45, 2.2);
+    else if (h.back && g.team !== team && (want === 'run' || want === 'walk')) cur.timeScale = -cl(h.backV / v0 * 1.15, .45, 2.2);
     else if (h.stepTurn) cur.timeScale = cl(Math.abs(h.turn) * .4, .6, 1.3);
     else if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = cl(speed / v0 * (h.var?.cad ?? 1), .4, 1.8); // round 11: wider match range = less foot skate
     else cur.timeScale = sliding ? cl(h.slideV / v0, .35, 2.2) : 1;
   }
   // three's mixer skips writing a bone whose track value did not change, so undo last frame's layers first
-  if (h.st) { const s = h.st; for (let k = 0; k < s.lb.length; k++) s.lb[k].quaternion.copy(s.lq[k]); s.hips.position.copy(s.hp); }
+  // Round 16: restore the clean clip pose (s.lc, before inertialization) — the mixer skips bones whose value it
+  // already wrote, so restoring an offset pose would compound the inertialization offset frame after frame.
+  if (h.st) { const s = h.st, src = s.lc || s.lq; for (let k = 0; k < s.lb.length; k++) s.lb[k].quaternion.copy(src[k]); s.hips.position.copy(s.hc || s.hp); }
   // Round 7: advance the mixer by dt (not 0) while scrubbing, otherwise the crossfade into the shot clip never
   // progressed and the shot/layup/crossover mocap stayed blended under the previous clip.
   if (scrub != null && h.current) { const e = Math.min(dt, .05); h.current.time = Math.max(0, Math.min(scrub, h.current.getClip().duration) - e); h.mixer.update(e); }
   else h.mixer.update(Math.min(dt, .05));
+  if (h.st) { const s = h.st; s.lc ??= s.lb.map(b => b.quaternion.clone()); s.hc ??= s.hips.position.clone(); for (let k = 0; k < s.lb.length; k++) s.lc[k].copy(s.lb[k].quaternion); s.hc.copy(s.hips.position); }
+  if (h.inert && h.st) inertialize(h, dt);
   if (h.st) { const s = h.st; for (let k = 0; k < s.lb.length; k++) s.lq[k].copy(s.lb[k].quaternion); s.hp.copy(s.hips.position); }
   followThrough(h, act, want);
   let bend = 0; // target knee-bend (rad at the hip) for the athletic stance layer
   if (!act && p.jump <= .05 && !(p.cross > .02)) {
-    if (sliding) bend = .4; // round 11: low slide stance (was .2, read as upright on the phone)
+    if (sliding) bend = /^cmu_side/.test(h.current?.getClip().name || '') ? .2 : .4; // round 11: low slide stance; round 16: the CMU shuffle is already low, add less
     else if (want === 'dribble' || want === 'dribble_l') bend = .34;
     else if (g.team !== team && (p.guard > .05 || p.handUp)) bend = .5;
     else if (want === 'idle') bend = .12;
@@ -274,6 +304,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   if (g.team === team) h.back = 0;
   const armMode = !act && p.jump > .05 && g.team !== team ? 'contest' : !act && p.handUp && g.team !== team && p.jump <= .05 && !h.back ? 'handup' : act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
   armsAndFeet(h, a, p, dt, armMode);
+  footLock(h, a, p, dt, !act && !(p.jump > .05) && !p.moveShot && !p.finishFlow && !(h.current?.getClip().name || '').startsWith('bb_'));
   ballContact(h, a, p, g, i, team, act, ballAt, dt);
   placeNumbers(h, a);
   // bone-scale reset: clips never carry scale, but keep every bone at its bind scale.
@@ -451,7 +482,23 @@ function followThrough(h, act, want) {
 // the clip: relaxed hang at rest, ready hands on defense, and a gait-synced swing (each arm opposite its
 // leg) that never crosses the midline. Then the lowest foot is pinned to the floor while grounded
 // (removes the floating run and the slide's two-feet-off-the-floor hop).
-const GAIT = { walk: 1.0, run: 3.0, sprint: 4.3, slide_l: 2.1, slide_r: 2.1, ual_walk: 1.0, ual_jog: 3.0, ual_sprint: 4.3 };
+// Round 16: inertialization (see play()). Offsets are taken against last frame's clip pose (s.lq, before layers).
+const INERT = typeof location === 'undefined' || !/[?&]inert=0/.test(location.search);
+const _iq = new T.Quaternion(), _iI = new T.Quaternion();
+function inertialize(h, dt) {
+  const s = h.st, I = h.inert;
+  if (!I.off) { I.off = s.lb.map((b, k) => s.lq[k].clone().multiply(_iq.copy(b.quaternion).invert())); I.hp = s.hp.clone().sub(s.hips.position); return applyInert(h, s, I, 1); }
+  I.t += Math.min(dt, .05); const u = Math.min(1, I.t / I.T), w = 1 - u * u * (3 - 2 * u);
+  if (w <= 0) { h.inert = null; return; }
+  applyInert(h, s, I, w);
+}
+function applyInert(h, s, I, w) {
+  for (let k = 0; k < s.lb.length; k++) { _iq.copy(_iI.identity()).slerp(I.off[k], w); s.lb[k].quaternion.premultiply(_iq); }
+  s.hips.position.addScaledVector(I.hp, w);
+}
+const GPH = {}; // round 16: normalized time of the left foot's lift-off in each locomotion cycle (phase sync)
+const GAIT = { walk: 1.0, run: 3.0, sprint: 4.3, slide_l: 2.1, slide_r: 2.1, ual_walk: 1.0, ual_jog: 3.0, ual_sprint: 4.3, cmu_run: 3.0, cmu_jog: 2.7, cmu_back: 1.2, cmu_side: 1.6, cmu_side_m: 1.6 };
+const GDIR = {}; // round 16: travel sign along the model's local x for lateral cycles (+1 = moves to +x)
 const UALMAP = { walk: 'ual_walk', run: 'ual_jog', sprint: 'ual_sprint' };
 const UALALL = typeof location !== 'undefined' && /[?&]ual=all/.test(location.search);
 function measureGait(scene, clips) {
@@ -463,8 +510,11 @@ function measureGait(scene, clips) {
       const N = 80, fr = [];
       for (let k = 0; k <= N; k++) { mixer.setTime(c.duration * k / N); m.updateMatrixWorld(true); fr.push([W(B.mixamorigLeftFoot), W(B.mixamorigRightFoot)]); }
       let lo = 9; for (const f of fr) lo = Math.min(lo, f[0].y, f[1].y);
-      let sum = 0, cnt = 0; const lat = /slide/.test(n);
-      for (let k = 1; k <= N; k++) for (let j = 0; j < 2; j++) { const a = fr[k - 1][j], b = fr[k][j]; if (b.y < lo + .03 && a.y < lo + .03) { sum += Math.abs(lat ? b.x - a.x : b.z - a.z) / (c.duration / N); cnt++; } }
+      let sum = 0, cnt = 0, sx = 0; const lat = /slide|side/.test(n);
+      // phase: first frame where the left foot leaves the ground after a grounded frame
+      for (let k = 1; k <= N; k++) if (fr[k - 1][0].y < lo + .035 && fr[k][0].y >= lo + .035) { GPH[n] = k / N; break; }
+      for (let k = 1; k <= N; k++) for (let j = 0; j < 2; j++) { const a = fr[k - 1][j], b = fr[k][j]; if (b.y < lo + .03 && a.y < lo + .03) { sum += Math.abs(lat ? b.x - a.x : b.z - a.z) / (c.duration / N); sx += b.x - a.x; cnt++; } }
+      if (lat) GDIR[n] = sx > 0 ? -1 : 1; // planted feet sweep opposite to travel
       if (cnt > 4 && sum / cnt > .3) GAIT[n] = sum / cnt;
       act.stop(); mixer.uncacheAction(c);
     }
@@ -472,7 +522,9 @@ function measureGait(scene, clips) {
   } catch (e) { console.warn('gait measure', e); }
   // Round 15: the in-place UAL cycles under-read on this foot-contact probe; keep their playback in a sane band.
   for (const [n, lo] of [['ual_walk', .9], ['ual_jog', 2.6], ['ual_sprint', 4.0]]) if (!(GAIT[n] >= lo)) GAIT[n] = lo;
-  if (typeof window !== 'undefined') window.__gait = { ...GAIT };
+  // Round 16: mocap cycles use the take's real root travel (scaled to our legs) instead of the foot probe.
+  for (const [n, v] of Object.entries(MOCAP.speed || {})) if (v > .3 && GAIT[n] != null) GAIT[n] = v;
+  if (typeof window !== 'undefined') { window.__gait = { ...GAIT }; window.__gph = { ...GPH }; window.__gdir = { ...GDIR }; }
 }
 const _v = new T.Vector3(), _v2 = new T.Vector3(), _v3 = new T.Vector3(), _q3 = new T.Quaternion(), _q4 = new T.Quaternion(), _qa = new T.Quaternion();
 const nv = (x, y, z) => new T.Vector3(x, y, z).normalize();
@@ -622,6 +674,38 @@ function ikArm(S, target, pole, w) {
   aim(S.sh, S.sh, S.el, _e.subVectors(elbow, _s).normalize().clone(), w);
   S.el.getWorldPosition(_e);
   aim(S.el, S.el, S.hd, _h.subVectors(target, _e).normalize().clone(), w);
+}
+// Round 16: foot locking. A foot that reaches the floor in the clip is pinned to that world spot (two-bone leg IK,
+// foot orientation kept) until the clip lifts it or the lock would stretch the leg; lock/unlock are blended, so
+// planted feet stop skating when the clip's stride and the ground speed disagree.
+const FOOTLOCK = typeof location === 'undefined' || !/[?&]footlock=0/.test(location.search);
+const _flq = new T.Quaternion(), _flt = new T.Vector3(), _flk = new T.Vector3(), _flh = new T.Vector3();
+function footLock(h, a, p, dt, on) {
+  const s = h.st; if (!s || !FOOTLOCK || !(dt > 0)) return;
+  const F = h.fl ??= [{ lock: null, w: 0, min: 9 }, { lock: null, w: 0, min: 9 }];
+  // cheap exit while airborne / in a shot clip with both feet released (no skeleton matrix work at all)
+  if (!on && F[0].w < .02 && F[1].w < .02) { F[0].lock = F[1].lock = null; F[0].prev = F[1].prev = null; F[0].w = F[1].w = 0; return; }
+  // (getWorldPosition updates each bone's ancestor chain itself; no full-model updateMatrixWorld needed)
+  const ry = a.root.position.y, yaw = a.yaw ?? p.face;
+  for (let k = 0; k < 2; k++) {
+    const l = s.legs[k], f = F[k]; if (!l.up || !l.kn || !l.ft) continue;
+    const pos = l.ft.b.getWorldPosition(new T.Vector3()), hgt = pos.y - ry;
+    f.min = Math.min(f.min + dt * .03, hgt);
+    const sp = f.prev ? Math.hypot(pos.x - f.prev.x, pos.z - f.prev.z) / dt : 0; f.prev = { x: pos.x, z: pos.z };
+    const contact = on && hgt < f.min + .03 && sp < 1.4;
+    if (contact && !f.lock) f.lock = { x: pos.x, z: pos.z };
+    if (f.lock) { const dx = pos.x - f.lock.x, dz = pos.z - f.lock.z; if (!contact || dx * dx + dz * dz > .07) f.lock = null; }
+    if (f.lock) f.goal = { x: f.lock.x, z: f.lock.z };
+    f.w += ((f.lock ? 1 : 0) - f.w) * (1 - Math.exp(-(f.lock ? 35 : 16) * dt));
+    if (f.w < .02 || !f.goal) continue;
+    l.ft.b.getWorldQuaternion(_flq); const keep = _flq.clone();
+    l.up.b.getWorldPosition(_flh); l.kn.b.getWorldPosition(_flk);
+    const pole = _flk.clone().sub(_flh.clone().add(pos).multiplyScalar(.5));
+    if (pole.lengthSq() < 1e-5) pole.set(Math.sin(yaw), 0, Math.cos(yaw)); pole.normalize();
+    ikArm({ sh: l.up.b, el: l.kn.b, hd: l.ft.b }, _flt.set(f.goal.x, pos.y, f.goal.z), pole, f.w);
+    l.ft.b.parent.getWorldQuaternion(_flq); l.ft.b.quaternion.copy(_flq.invert().multiply(keep)); l.ft.b.updateMatrixWorld(true);
+  }
+  if (typeof window !== 'undefined' && window.__rrFoot) { const q = window.__rrFoot; q.n++; q.locked += (F[0].lock ? 1 : 0) + (F[1].lock ? 1 : 0); }
 }
 function palmOffset(S) { // wrist -> palm centre (toward the middle knuckle), world
   const m = S.mid || S.hd; return m.getWorldPosition(new T.Vector3()).sub(S.hd.getWorldPosition(new T.Vector3())).multiplyScalar(.7);

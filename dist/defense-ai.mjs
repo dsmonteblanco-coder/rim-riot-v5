@@ -68,3 +68,22 @@ export function offBallMove(state, i, spot, rim, time) {
   }
   return spot;
 }
+
+// Round 16: transition defense. While the ball is still far from the rim we defend (after a make, a miss or a
+// turnover), off-ball defenders take a spot at least 3 m goal-side of the ball and anyone who is upcourt of that
+// spot sprints straight back (NBA teams are back in ~2-3 s) instead of jogging to his man. Once the ball crosses
+// into the half court the normal man spots take over and the stance layer sets them.
+export function getBack(p, dest, ball, rimZ, onBall) {
+  const dir = Math.sign(rimZ - ball.z) || 1, far = Math.abs(rimZ - ball.z) > 11.5;
+  let d = dest;
+  if (far && !onBall) { const minZ = ball.z + dir * 3; if ((d.z - minZ) * dir < 0) d = { ...d, x: d.x * .7, z: minZ }; }
+  const behind = (d.z - p.z) * dir, beat = (p.z - ball.z) * dir < .6;
+  // Sprint only in transition (ball beyond ~10 m or the defender beaten up the floor); in the half court the
+  // normal seek/stance keeps control so set actions (hand-offs, screens) still read correctly.
+  const transition = Math.abs(rimZ - ball.z) > 10 || (p.z - ball.z) * dir < -.4;
+  if (!transition) return { dest: d, sprint: false };
+  // the on-ball defender sprints only while recovering (more than ~2.5 m off the ball); inside that the normal
+  // seek + slide keeps him in front, so a real cut can still win the shoulder.
+  const away = Math.hypot(p.x - ball.x, p.z - ball.z) > 2.5;
+  return { dest: d, sprint: (!onBall && behind > 1.5) || (far && beat && !onBall) || (onBall && away && behind > 1.2) };
+}

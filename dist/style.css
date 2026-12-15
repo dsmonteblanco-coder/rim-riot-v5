@@ -27,3 +27,5 @@
 }
 
 .stick.engaged em{background:#eafdfc62;border-color:#efffea;box-shadow:0 2px 12px #0c101d70}
+/* Round 16: iOS Safari double-tap / pinch page zoom made the game "zoom in" on fast taps (drives, inbounds). */
+#game,#game canvas,#game button,#swipezone,#stick,.actions,.actions *{touch-action:none;-webkit-touch-callout:none}

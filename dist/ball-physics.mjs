@@ -68,7 +68,7 @@ export function stepBall(b,dt){
   if(b.y<BALL_RADIUS){
    b.y=BALL_RADIUS;
    // round 15: livelier hardwood bounce (.64 -> .69), more grip so spin bites
-   if(b.vy<-.5){bounce(b,0,1,0,.69,.86,.5);b.falls=(b.falls??0)+1;events.floor=true;}
+   if(b.vy<-.5){bounce(b,0,1,0,.76,.88,.5);b.falls=(b.falls??0)+1;events.floor=true;}
    else{b.vy=0;b.vx*=Math.exp(-1.45*h);b.vz*=Math.exp(-1.45*h);b.wx=b.vz/BALL_RADIUS;b.wy=0;b.wz=-b.vx/BALL_RADIUS;} // rolling, spin matches travel
   }
  }

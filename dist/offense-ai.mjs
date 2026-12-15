@@ -27,7 +27,7 @@ export function offenseTick(g,rim,team=1){
   const wing=mates.filter(i=>!BIGS.includes(i%5)).sort((i,j)=>dist(g.players[i],h)-dist(g.players[j],h))[0];
   const roll=(g.rng?.()??Math.random());
   let kind;
-  if(pressure<1.25&&big!=null)kind=(big%5===3&&roll<.45)?'pop':'pnr';      // tight on-ball D: get a screen
+  if(pressure<1.25&&big!=null&&roll<.62)kind=(big%5===3&&roll<.3)?'pop':'pnr';      // tight on-ball D: get a screen
   else if(wing!=null&&passingWindow(g.players,team,g.handler,wing)>.9&&roll<.35)kind='giveGo';
   else if(wing!=null&&dist(g.players[wing],h)<4.6&&roll<.6)kind='dho';
   else if(big!=null&&roll<.8)kind=(big%5===3&&roll<.7)?'pop':'pnr';
@@ -64,7 +64,7 @@ export function offenseTick(g,rim,team=1){
   const w=g.players[a.wing];
   if(a.stage==='set'){
    out.spots[a.wing]={x:h.x+side*.35,z:h.z-dir*.25};out.handlerAim={x:h.x,z:h.z};
-   if(dist(w,h)<1.05){out.pass=a.wing;a.stage='cut';a.cutT=g.time;g.events.push('hand-off');}
+   if(dist(w,h)<1.25){out.pass=a.wing;a.stage='cut';a.cutT=g.time;g.events.push('hand-off');}
    else if(a.t>2.8)m.action=null;
   }else{out.spots[a.from]={x:-side*.7,z:rim.z-dir*1.2};}
  }else if(a.kind==='giveGo'){

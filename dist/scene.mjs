@@ -369,6 +369,7 @@ export function createScene(canvas){
   else{camP.lerp(V(11.35+toX*.26,5.82,1.82+pan*.74),f);camT.lerp(V(-.24+toX*.70,1.03,-1.69+pan*.65),f);}
   {const Q=QACAM||(typeof window!=="undefined"&&window.__qacam);if(Q){camP.set(Q[0],Q[1],Q[2]);camT.set(Q[3],Q[4],Q[5]);}}
   camera.position.copy(camP);camera.lookAt(camT);
+  if(typeof window!=="undefined"&&window.__rrCamOn)window.__rrCamNow=[camP.x,camP.y,camP.z,camT.x,camT.y,camT.z,camera.fov,camera.zoom]; // round 16 QA: camera log
   flames.draw(b,camera,g.time,hot,g.flight?.body??g.players[hotOwner],g.match?.fire?.at??-10);
   renderer.render(scene,camera);
  }

@@ -149,6 +149,13 @@ for(const [id,action] of [['finish','finish'],['dribbleMove','dribble'],['steal'
  z.addEventListener('pointerup',end);z.addEventListener('pointercancel',e=>{if(e.pointerId===sw.id){sw.id=null;z.classList.remove('down');}});
 }
 const cap=(node,pointer)=>{try{node.setPointerCapture(pointer);}catch{}};
+// Round 16: block iOS Safari page zoom (double-tap zoom on rapid button taps, pinch). The game scales itself;
+// page zoom pushed the joystick off screen and read as the camera "zooming in" on drives and inbounds.
+{let lastEnd=0;
+ const stop=e=>{if(e.cancelable)e.preventDefault();};
+ for(const ev of ['gesturestart','gesturechange','gestureend','dblclick'])document.addEventListener(ev,stop,{passive:false});
+ document.addEventListener('touchend',e=>{const now=performance.now();if(now-lastEnd<380&&!e.target.closest?.('select,input,.ts-grid'))stop(e);lastEnd=now;},{passive:false});
+ document.addEventListener('touchmove',e=>{if(e.touches.length>1)stop(e);},{passive:false});}
 function beginHeldShot(source){
  const before=g.charge;
  shootingDown(g,'jumper');
@@ -350,7 +357,7 @@ try{
  requestAnimationFrame(frame);
  if(new URLSearchParams(location.search).has('qa'))window.playNowQA={snapshot:()=>({
   mode:g.mode,audioPlayed,coverage:g.coverage,handler:g.handler,team:g.team,user:g.user,changes:g.match?.changes??0,score:g.score,screen:g.screen,events:g.events.slice(-20),currentMessage,roster:g.players.length,period:g.period?.n??null,gameClock:g.period?.left??null,inbound:g.match?.inbound?{passer:g.match.inbound.passer,receiver:g.match.inbound.to,spot:g.match.inbound.spot,inFlight:!!g.match.inbound.release}:null,
-  ball:view.qaBall?.(),drawCalls:view.renderer.info.render.calls,triangles:view.renderer.info.render.triangles,benchmark:view.benchmark,phase:g.rehearsal?.phase??g.drill?.stage??null
+  ball:view.qaBall?.(),ballW:(()=>{try{const b=ballAt(g);return b?{x:+b.x.toFixed(2),y:+b.y.toFixed(2),z:+b.z.toFixed(2)}:null;}catch(e){return null;}})(),drawCalls:view.renderer.info.render.calls,triangles:view.renderer.info.render.triangles,benchmark:view.benchmark,phase:g.rehearsal?.phase??g.drill?.stage??null
  })};
 }catch(e){
  console.error('Could not start the 3D court',e);

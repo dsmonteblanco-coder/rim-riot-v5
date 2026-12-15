@@ -15,7 +15,7 @@ import {lineup,paintHelp,commitHelp,spacedDriveLane,guardGap,bestOutlet,spacedSp
 import {athleticSteer,closeoutSpeed} from './athletic-motion.mjs';
 import {offenseTick} from './offense-ai.mjs';
 import {MOVES,startMove,moveSteer,moveTick,cpuMovePick} from './dribble-moves.mjs';
-import {moveProfile,defSpot,boxOutSpot,offBallMove} from './defense-ai.mjs';
+import {moveProfile,defSpot,boxOutSpot,offBallMove,getBack} from './defense-ai.mjs';
 import {restartSpot,selectInbound,handoffPoint,inboundPosition,laneTarget,markTarget} from './transition-play.mjs';
 import {planFinish,finishSample} from './finish-flow.mjs';
 import {createMovingPullup,sampleMovingPullup} from './moving-pullup.mjs';
@@ -170,7 +170,8 @@ function inboundTick(g,dt,input){
   else {
    const markIdx=(i%5)+a.team*5, mark=markIdx===a.passer?recv:g.players[markIdx];
    if(actualTeam(g.user)!==a.team&&i===g.user)steer(p,0,0,dt,4.19,mark);
-   else seek(p,markTarget(mark,a.team,false,goal),dt,4.75,mark,1.5);
+   else {const own=goal,gb=getBack(p,markTarget(mark,a.team,false,goal),a.spot,own,false);
+    if(gb.sprint)sprintTo(p,gb.dest,dt);else seek(p,gb.dest,dt,4.75,mark,1.5);}
   }
  }
  separation(g,dt);
@@ -803,6 +804,12 @@ function seek(p,target,dt,max=4,face=null,ease=1,cover=false,opponents=null){
  steer(p,dx/(d||1)*arrive/(max||1),dz/(d||1)*arrive/(max||1),dt,max,face,1,cover,opponents);
 }
 const spot=i=>({x:squad[i][0],z:squad[i][1]});
+// Round 16: a full-speed run back on defense (no arrive easing until close, faces where he runs).
+function sprintTo(p,dest,dt,max=6.5){
+ const dx=dest.x-p.x,dz=dest.z-p.z,d=Math.hypot(dx,dz);
+ if(d<1.2){seek(p,dest,dt,5.2,null,1.4);return;}
+ p.settled=false;steer(p,dx/d,dz/d,dt,max);
+}
 function separation(g,dt){
  if(g.match&&!g.drill){
   solvePlayerContacts(g.players,dt,COURT_MIRROR,['live','match defense'].includes(g.mode)?g.handler:-1);
@@ -928,6 +935,7 @@ function live(g,dt,input){
   }
   if(g.match)aim=recoverFromCut(d,aim);
   if(g.match&&dist(d,mark)<3.15)speed=closeoutSpeed(d,mark,aim.x-d.x,aim.z-d.z,speed);
+  if(g.match){const gb=getBack(d,aim,h,RIM.z,on);if(gb.sprint){sprintTo(d,gb.dest,dt);continue;}aim=gb.dest;}
   seek(d,aim,dt,speed,g.match?mark:h,1.35,!!g.match&&dist(d,mark)<3.15);
  }
  if(g.mode==='live'&&checkMatchFoul(g,g.handler))return;
@@ -960,6 +968,20 @@ function loosePass(g,b,v,from){
   reboundAge:0,passLoose:true,t:0};
  g.pass=null;g.match.inbound=null;g.mode='rebound';g.events.push('pass loose');
 }
+const BALL_R=.123;
+function chaser(g,q,team){let best=-1,bd=1e9;for(let i=team*5;i<team*5+5;i++){if(i===g.user)continue;const d=dist(g.players[i],q);if(d<bd){bd=d;best=i;}}return best;}
+// Round 16: a loose ball at shin/knee height glances off legs (body capsule ~0.2 m) instead of passing through.
+function deflectOffLegs(g,b){
+ if(b.y>1.0||b.y<.13)return;
+ for(let i=0;i<10;i++){
+  const p=g.players[i];if(p.jump>.05)continue;
+  const dx=b.x-p.x,dz=b.z-p.z,d=Math.hypot(dx,dz),r=.2+BALL_R;
+  if(d>=r||d<1e-4)continue;
+  const nx=dx/d,nz=dz/d,vn=(b.vx-p.vx)*nx+(b.vz-p.vz)*nz;
+  b.x=p.x+nx*r;b.z=p.z+nz*r;
+  if(vn<0){b.vx-=1.45*vn*nx;b.vz-=1.45*vn*nz;b.wx=(b.wx||0)*.5;b.wz=(b.wz||0)*.5;b.lastTouch=i;if(g.events.at(-1)!=='ball off legs')g.events.push('ball off legs');}
+ }
+}
 function reboundStart(g,f){
  const b=f.body;b.reboundAge=0;b.shooter=f.i;b.resetClock=!!(f.rim||g.match?.deadRebound);
  g.loose=b;g.flight=null;g.mode='rebound';g.events.push('live miss');say(g,'LIVE REBOUND','Move toward the bounce; tap Block to jump.','warn');
@@ -969,6 +991,7 @@ function rebound(g,dt,input){
  const impacts=g.match?stepFullCourtBall(b,dt,!!b.far):stepBall(b,dt);
  if(impacts.floor)g.events.push('floor bounce');
  if(impacts.rim)b.resetClock=true;
+ deflectOffLegs(g,b);
  if(g.match&&!b.resetClock){
   g.clock=Math.max(0,g.clock-dt);
   if(g.clock<=0){shotClockViolation(g,b);return;}
@@ -996,8 +1019,10 @@ function rebound(g,dt,input){
   const wait=g.match?.deadReboundSpots?.[i];
   if(wait&&!wait.lane){advanceAtLine(p,wait,b,dt,2.98);continue;}
   const big=i===1||i===6, wing=i===2||i===7, far=i===4||i===9;
-  const aim=roles?reboundDestination(roles,p,i,q,rim):big||b.reboundAge>1.22?q:{x:q.x+(wing?1.25:-1.25)*(off?1:-1),z:q.z+(far?2.8:off?.58:-.48)};
-  seek(p,aim,dt,aim.crash||!roles&&big?4.45:3.22,aim.crash||!roles?q:null,1.5);
+  // Round 16: once the ball is on the floor (or loose a while) the closest player of each team goes and gets it.
+  const chase=(b.falls>0||b.reboundAge>.9)&&chaser(g,q,actualTeam(i))===i;
+  const aim=chase?q:roles?reboundDestination(roles,p,i,q,rim):big||b.reboundAge>1.22?q:{x:q.x+(wing?1.25:-1.25)*(off?1:-1),z:q.z+(far?2.8:off?.58:-.48)};
+  seek(p,aim,dt,chase?4.9:aim.crash||!roles&&big?4.45:3.22,chase||aim.crash||!roles?q:null,chase?2:1.5);
   if((!roles||aim.crash)&&i!==g.user&&b.vy<-.8&&b.y<3.0&&b.y>1.95&&p.jump<.018&&dist(p,q)<.93){p.jump=.001;p.vy=3.08;}
  }
  separation(g,dt);
@@ -1129,6 +1154,8 @@ function matchDefense(g,dt,input){
    const main=defSpot(on?read:lane,b,rim,on,g.clock),gap=dist(p,mark);p.handUp=on&&dist(b,rim)<8.2;p.defRole=main.kind;
    const dest=m.help?.helper===i?m.help.step:m.help?.rotate===i?lerpSpot(main,markTarget(g.players[m.help.open],1,false,rim.z),.44):main;
    if(i===contest)p.guard=Math.max(p.guard,.15);
+   const gb=getBack(p,dest,b,rim.z,on);
+   if(gb.sprint){sprintTo(p,gb.dest,dt);continue;}
    seek(p,dest,dt,gap<2.85?closeoutSpeed(p,mark,dest.x-p.x,dest.z-p.z,5.7):5.7,
     gap<2.85?mark:null,1.55,gap<2.85);
   }
