@@ -22,7 +22,8 @@ test('make, inbound, fast break, opposite hoop and return possession happen in o
  assert.deepEqual(g.score,[2,0]);
  assert.equal(touchLayout(g.team,g.mode).primary,'BLOCK');
  let far=false;
- until(g,g=>g.mode==='live'&&g.team===0&&g.score[1]>=2,12,g=>{
+ // Round 14: the CPU now runs a set action (ball screen etc.) before it scores, so allow 16 s.
+ until(g,g=>g.mode==='live'&&g.team===0&&g.score[1]>=2,16,g=>{
   if(g.mode==='shot'&&g.flight.far&&g.flight.end.z===FAR_RIM.z)far=true;
   return {x:-.14,z:1,boost:true};
  });

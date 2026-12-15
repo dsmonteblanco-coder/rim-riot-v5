@@ -13,6 +13,7 @@ import {newGameClock,advanceGameClock,restartPeriod,stepPeriod,periodLabel} from
 import {solvePlayerContacts,settleContact,contactMotion,readMatchup,steerAlongContact,recoverFromCut} from './player-contact.mjs';
 import {lineup,paintHelp,commitHelp,spacedDriveLane,guardGap,bestOutlet,spacedSpot,passingWindow,passAimActive,aimedReceiver} from './team-play.mjs';
 import {athleticSteer,closeoutSpeed} from './athletic-motion.mjs';
+import {offenseTick} from './offense-ai.mjs';
 import {moveProfile,defSpot,boxOutSpot,offBallMove} from './defense-ai.mjs';
 import {restartSpot,selectInbound,handoffPoint,inboundPosition,laneTarget,markTarget} from './transition-play.mjs';
 import {planFinish,finishSample} from './finish-flow.mjs';
@@ -1053,6 +1054,9 @@ function matchDefense(g,dt,input){
  const rim=FAR_RIM,range=dist(b,rim);
  if(m.catchAge!==null&&m.catchAge!==undefined)m.catchAge+=dt;
  teamReads(g,rim);
+ // Round 14: freelance actions (ball screens, hand-offs, give-and-go, swings) on top of the drive/kick reads.
+ const play=offenseTick(g,rim,1);
+ if(play.pass!=null&&!g.charge&&passTeammate(g,play.pass))return;
  if(!g.charge){
   const lane=lerpSpot({x:0,z:rim.z-1.04},{x:m.attackLane,z:rim.z-1.04},clamp((range-1.7)/4.4,0,1));
   const gap=guardGap(g.players,1,b),fromCatch=m.catchAge!=null&&m.catchAge<.64;
@@ -1064,7 +1068,7 @@ function matchDefense(g,dt,input){
    if(outlet!=null&&passTeammate(g,outlet))return;
   }
   if(fromCatch&&m.catchAge<.33)steer(b,0,0,dt,0,rim);
-  else seek(b,lane,dt,range>5.5?5.08:3.68,range<2.65?rim:null,1.08,false,g.players.slice(0,5));
+  else seek(b,play.handlerAim&&range>2.6?play.handlerAim:lane,dt,range>5.5?5.08:3.68,range<2.65?rim:null,1.08,false,g.players.slice(0,5));
   if(!b.controlCatch)updateBounce(b,dt);
   if(range<1.84||g.clock<1.0||spotUp){
    const look={...read,kind:range<2.35?'layup':'jumper',target:range<2.35?.53:.63};
@@ -1099,7 +1103,7 @@ function matchDefense(g,dt,input){
  if(g.charge&&g.charge.t>.20)for(let i=0;i<5;i++)if(i!==g.user&&dist(g.players[i],b)<near){near=dist(g.players[i],b);contest=i;}
  for(let i=0;i<10;i++)if(i!==g.handler&&i!==g.user){
   const p=g.players[i];
-  if(i>=5)seek(p,playerSpot(g,i,g.handler,rim),dt,5.45,null,1.62);
+  if(i>=5)seek(p,play.spots[i]??playerSpot(g,i,g.handler,rim),dt,5.45,null,1.62);
   else {
    const mark=g.players[m.marks[i]],on=m.marks[i]===g.handler;
    const read=readMatchup(p,mark,g.time,on);
