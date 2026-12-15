@@ -6,6 +6,11 @@ import { MeshoptDecoder } from './vendor/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkeleton } from './vendor/addons/utils/SkeletonUtils.js';
 import { applyMx2, applyBb, applyUal, applyMocap, nativeMocap, MOCAP } from './hooper-retarget.mjs';
 import { createAthlete as createV5, poseAthlete as poseV5 } from './athlete.mjs';
+import { armInit, alignHinge, limitArm, rateLimit, storePose } from './arm-limits.mjs';
+import { prepJersey, prepShorts, kitMaterial, setKitColors } from './kit-look.mjs';
+import { shotScrub, RELEASE } from './shot-timing.mjs';
+import { COURT_MIRROR } from './ball-physics.mjs';
+const KITLOOK = typeof location === 'undefined' || !/[?&]kitlook=0/.test(location.search);
 
 const HAIR = ['RR_Hair_fade','RR_Hair_short','RR_Hair_crop','RR_Hair_buzz','RR_Hair_twists','RR_Hair_afro','RR_Hair_cornrows','RR_Hair_dreads','RR_Hair_bun','RR_Hair_fadebase'];
 const HIDE = new Set(['RR_Hair_afro','RR_Hair_bun','RR_Hair_cornrows','RR_Hair_dreads','RR_Hair_twists','RR_Beard_full','RR_Beard_short']);
@@ -37,9 +42,10 @@ export const hooperReady = (() => {
 })();
 
 // Team kits chosen on the menu. Defaults keep v5's Volt teal / Forge clay look.
-export const kits = [
+export const kits = [ // [0] home, [1] away, [2] referee (round 18)
   { primary: '#1f7f86', secondary: '#e8f4f2', shorts: '#1f7f86', name: 'VOLT', abbr: 'VOLT' },
   { primary: '#b5503a', secondary: '#f3e6dc', shorts: '#b5503a', name: 'FORGE', abbr: 'FORGE' },
+  { primary: '#8e9298', secondary: '#141414', shorts: '#141414', trim: '#141414', edge: '#141414', name: '', word: '' },
 ];
 const listeners = [];
 export function onKits(fn) { listeners.push(fn); }
@@ -70,7 +76,7 @@ function recolor(o, part, kit) {
   c.needsUpdate = true;
 }
 const dressed = []; if (typeof window !== "undefined") window.__rrDressed = dressed;
-onKits(() => { for (const d of dressed) d.model.traverse(o => { if (o.isMesh && (o.name === 'RR_Jersey' || o.name === 'RR_Shorts')) recolor(o, o.name === 'RR_Jersey' ? 'jersey' : 'shorts', kits[d.team]); }); });
+onKits(() => { if (KITLOOK) { for (const t of [0, 1]) { setKitColors(t, 'jersey', kits[t]); setKitColors(t, 'shorts', kits[t]); } return; } for (const d of dressed) d.model.traverse(o => { if (o.isMesh && (o.name === 'RR_Jersey' || o.name === 'RR_Shorts')) recolor(o, o.name === 'RR_Jersey' ? 'jersey' : 'shorts', kits[d.team]); }); });
 
 const m0t = o => o.material.transparent || /Hair|Lashes|Brows/.test(o.name);
 function dressKit(model, team, i) {
@@ -81,7 +87,10 @@ function dressKit(model, team, i) {
     if (o.name.startsWith('RR_Beard_')) { o.visible = false; return; } // beards are a texture layer (meshes read as a collar)
     if (o.name.startsWith('RR_Hair_')) { if (!pr.hair.includes(o.name)) { o.visible = false; return; } o.material = hairMat(o.material, pr); }
     if (o.name === 'RR_Body') o.material = bodyMat(o.material, pr);
-    if (o.name === 'RR_Jersey') {
+    if (KITLOOK && (o.name === 'RR_Jersey' || o.name === 'RR_Shorts')) { // round 18: pro-cut kit (kit-look.mjs)
+      const part = o.name === 'RR_Jersey' ? 'jersey' : 'shorts';
+      try { part === 'jersey' ? prepJersey(o) : prepShorts(o); o.material = kitMaterial(team, part, kit, o.material); } catch (e) { console.warn('kitlook', e); }
+    } else if (o.name === 'RR_Jersey') {
       o.material = o.material.clone(); o.material.roughness = .62;
       recolor(o, 'jersey', kit);
     } else if (o.name === 'RR_Shorts') {
@@ -95,10 +104,10 @@ function dressKit(model, team, i) {
   });
 }
 
-export function createAthlete(scene, away, number) {
+export function createAthlete(scene, away, number, teamOverride) {
   const a = createV5(scene, away, number);
   a.hooper = null; a._index = counter++;
-  const team = away ? 1 : 0;
+  const team = teamOverride ?? (away ? 1 : 0);
   hooperReady.then(L => {
     if (!L) return;
     const model = cloneSkeleton(L.scene);
@@ -123,12 +132,15 @@ export function createAthlete(scene, away, number) {
 // Round 12: jersey numbers. One small alpha-tested plane on the chest and one on the back, parented to the upper
 // spine bone so they ride the torso. Colour follows the kit (light number on a dark kit, dark on a light kit).
 const numTex = new Map();
-function numberTexture(num, light) {
-  const key = num + (light ? 'L' : 'D'); if (numTex.has(key)) return numTex.get(key);
-  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
-  x.font = 'bold 44px Arial Black, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.lineWidth = 5; x.strokeStyle = light ? '#1a1a1a' : '#ffffff'; x.fillStyle = light ? '#ffffff' : '#141414';
-  x.strokeText(String(num), 32, 35); x.fillText(String(num), 32, 35);
+function numberTexture(num, light, team) {
+  const k = team != null ? kits[team] : null, fill = k ? (k.trim || k.secondary || (light ? '#ffffff' : '#141414')) : (light ? '#ffffff' : '#141414');
+  const edge = k ? (k.edge || (light ? '#f3f3f3' : '#111111')) : (light ? '#1a1a1a' : '#ffffff'), outer = k ? k.primary : edge;
+  const key = num + (light ? 'L' : 'D') + fill + edge + outer; if (numTex.has(key)) return numTex.get(key);
+  // Round 18: pro block numerals (condensed, two-colour outline), 128 px
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); const s = String(num);
+  x.font = '900 ' + (s.length > 1 ? 92 : 104) + 'px Impact, "Arial Black", "Arial Narrow", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'miter';
+  x.save(); x.translate(64, 68); x.scale(s.length > 1 ? .86 : 1, 1.08);
+  x.lineWidth = 16; x.strokeStyle = outer; x.strokeText(s, 0, 0); x.lineWidth = 8; x.strokeStyle = edge; x.strokeText(s, 0, 0); x.fillStyle = fill; x.fillText(s, 0, 0); x.restore();
   const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; numTex.set(key, t); return t;
 }
 const lumHex = h => { const c = new T.Color(h); return c.r * .3 + c.g * .59 + c.b * .11; };
@@ -136,8 +148,8 @@ function numberPatches(h, number, team, root) {
   if (!number || typeof document === 'undefined') return;
   const spine = h.bones.find(o => o.name === 'mixamorigSpine2'); if (!spine) return;
   const mats = []; h.nums = [];
-  for (const [side, depth, size, dy] of [[1, .118, .15, -.02], [-1, .112, .22, .02]]) {
-    const m = new T.MeshBasicMaterial({ map: numberTexture(number, lumHex(kits[team].primary) < .45), alphaTest: .5, polygonOffset: true, polygonOffsetFactor: -2 });
+  for (const [side, depth, size, dy] of KITLOOK ? [[1, .122, .12, -.085], [-1, .118, .2, .0]] : [[1, .118, .15, -.02], [-1, .112, .22, .02]]) {
+    const m = new T.MeshBasicMaterial({ map: numberTexture(number, lumHex(kits[team].primary) < .45, KITLOOK ? team : null), alphaTest: .5, polygonOffset: true, polygonOffsetFactor: -2 });
     const q = new T.Mesh(new T.PlaneGeometry(size, size), m); q.frustumCulled = false; q.name = 'RR_Number'; q.visible = false;
     root.add(q); h.nums.push({ q, side, depth, dy }); mats.push(m);
   }
@@ -155,7 +167,7 @@ function placeNumbers(h, a) {
     n.q.rotation.set(0, yaw + (n.side > 0 ? 0 : Math.PI), 0);
   }
 }
-onKits(() => { for (const d of dressed) { const h = d.h; if (h?.numMats) for (const m of h.numMats) { m.map = numberTexture(h.numKey, lumHex(kits[d.team].primary) < .45); m.needsUpdate = true; } } });
+onKits(() => { for (const d of dressed) { const h = d.h; if (h?.numMats) for (const m of h.numMats) { m.map = numberTexture(h.numKey, lumHex(kits[d.team].primary) < .45, KITLOOK ? d.team : null); m.needsUpdate = true; } } });
 
 function play(h, name, fade = .18, once = false) {
   const next = h.actions[name] || h.actions.idle; if (!next) return;
@@ -186,7 +198,9 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     a.drawX = (a.drawX ?? p.x) + (p.x - (a.drawX ?? p.x)) * f; a.drawZ = (a.drawZ ?? p.z) + (p.z - (a.drawZ ?? p.z)) * f;
     const y0 = a.yaw ?? p.face, dy = Math.atan2(Math.sin(p.face - y0), Math.cos(p.face - y0));
     // Round 8: body turns at a human rate (~0.07 s time constant, max 12 rad/s) instead of snapping at 37/s.
-    a.yaw = teleport ? p.face : y0 + cl(dy * (1 - Math.exp(-14 * dt)), -12 * dt, 12 * dt);
+    // Round 18: critically damped yaw (spring w = 18/s, max 10 rad/s): turns ease in and out, no one-frame snap
+    if (teleport || SNAPYAW) { a.yaw = teleport ? p.face : y0 + cl(dy * (1 - Math.exp(-14 * dt)), -12 * dt, 12 * dt); a.yawV = 0; }
+    else { const w = 18, hdt = Math.min(dt, .05); a.yawV = cl((a.yawV || 0) + (w * w * dy - 2 * w * (a.yawV || 0)) * hdt, -10, 10); a.yaw = y0 + a.yawV * hdt; }
     a.root.position.set(a.drawX, p.jump, a.drawZ); a.root.rotation.y = a.yaw;
     if (a.shadow) { a.shadow.position.set(a.drawX, .012, a.drawZ); a.shadow.material.opacity = 1 / (1 + 1.5 * p.jump); }
   }
@@ -209,8 +223,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     if (want !== 'jump') {
       // sync the mocap to v5's shot: release moment of the clip lands on v5's release.
       const ev = k === 'dunk' ? { rel: .88, start: 0 } : k === 'lay' ? { rel: 1.23, start: .2 } : { rel: .70, start: 0 };
-      const rt = act.releaseTime > 0 ? act.releaseTime : .5;
-      scrub = act.released ? ev.rel + (act.age - rt) : ev.start + Math.max(0, Math.min(1, act.age / rt)) * (ev.rel - ev.start);
+      scrub = shotScrub(h.shot ??= {}, act, ev, dt); // round 18: forward-only, ball leaves at the clip's release frame
     }
   }
   else if (p.jump > .08) want = 'jump';
@@ -287,7 +300,8 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   if (h.st) { const s = h.st; for (let k = 0; k < s.lb.length; k++) s.lq[k].copy(s.lb[k].quaternion); s.hp.copy(s.hips.position); }
   followThrough(h, act, want);
   let bend = 0; // target knee-bend (rad at the hip) for the athletic stance layer
-  if (!act && p.jump <= .05 && !(p.cross > .02)) {
+  if (p.tipCrouch && p.jump <= .05) bend = .5; // round 18: centers square up in a crouch for the jump ball
+  else if (!act && p.jump <= .05 && !(p.cross > .02)) {
     if (sliding) bend = .4; // round 11: low slide stance; round 16: the CMU shuffle is already low, add less
     else if (want === 'dribble' || want === 'dribble_l') bend = .34;
     else if (g.team !== team && (p.guard > .05 || p.handUp)) bend = .5;
@@ -299,11 +313,26 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   lean(h, a, p, g, dt, speed, sliding, !!act || p.jump > .05 || p.cross > .02 || h.current?.getClip().name.startsWith('bb_'));
   life(h, a, p, g, i, dt, speed, want, act, ballAt);
   if (g.team === team) h.back = 0;
-  const armMode = !act && p.jump > .05 && g.team !== team ? 'contest' : !act && p.handUp && g.team !== team && p.jump <= .05 && !h.back ? 'handup' : act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
+  const armMode = p.tipReach && p.jump > .05 ? 'contest' : !act && p.jump > .05 && g.team !== team ? 'contest' : !act && p.handUp && g.team !== team && p.jump <= .05 && !h.back ? 'handup' : act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
+  if (QAON) h.qa = { act: act?.kind || '', want, armMode, onBall, cross: (p.cross || 0) > .02, jump: +(p.jump || 0).toFixed(2), handUp: !!p.handUp, guard: (p.guard || 0) > .05, def: g.team !== team, pass: g.pass ? (g.pass.from === i ? 'from' : g.pass.to === i ? 'to' : '') : '', mode: g.mode, tip: !!g.match?.tip };
   armsAndFeet(h, a, p, dt, armMode);
   footLock(h, a, p, dt, !act && !(p.jump > .05) && !p.moveShot && !p.finishFlow && !(h.current?.getClip().name || '').startsWith('bb_'));
   kneeLimit(h); // round 17: hinge limit, no hyperextended knees after blending/inertialization
+  // Round 18: arm joint limits on every pose; then no bone turns faster than RATE_MAX from the last shown pose
+  // (clip switches, layer on/off, IK release can't pop), limits again, then the ball-hand IK (itself limited).
+  const AR = h.st?.armRig;
+  if (AR) for (const S of AR.sides) if (S.lim) limitArm(S, S.chestF);
   ballContact(h, a, p, g, i, team, act, ballAt, dt);
+  rimHang(h, a, p, act, dt);
+  if (h.st && !NORATE && h.st.rl) { rateLimit(h.st.lb, h.st.rl, dt, h.rateMax || RATE_MAX, false); if (AR) for (const S of AR.sides) if (S.lim) limitArm(S, S.chestF); if (a.ballOverride && a.ballFix) { h.model.updateMatrixWorld(true); a.ballFix(); } }
+  a.ballFix = null;
+  if (a.ballOverride && holderOf(g) === i) { RELEASE.pos = { x: a.ballOverride.x, y: a.ballOverride.y, z: a.ballOverride.z }; RELEASE.i = i; RELEASE.time = g.time ?? 0; } // round 18: shots launch from here
+  if (h.st) storePose(h.st.lb, h.st.rl ??= []);
+  if (QAON && h.qa) { // round 18 QA: shot clip time, ball-in-hands flag and the drawn ball's gap to the nearest palm
+    h.qa.scrub = h.shot?.s ?? null; h.qa.hold = !!(act && h.shot?.hold); h.qa.ballGap = null;
+    const A2 = h.st?.armRig; if (a.ballOverride && A2) { h.model.updateMatrixWorld(true); let m = 9; for (const S of A2.sides) { const pc = S.hd.getWorldPosition(new T.Vector3()).add(palmOffset(S)); m = Math.min(m, pc.distanceTo(a.ballOverride)); } h.qa.ballGap = +(m - BR).toFixed(3); h.qa.ball = [a.ballOverride.x, a.ballOverride.y, a.ballOverride.z]; }
+    h.qa.hang = +(h.hangW || 0).toFixed(2);
+  }
   placeNumbers(h, a);
   // bone-scale reset: clips never carry scale, but keep every bone at its bind scale.
   for (const b of h.bones) if (b.scale.x !== 1 || b.scale.y !== 1 || b.scale.z !== 1) b.scale.set(1, 1, 1);
@@ -322,6 +351,7 @@ export function createAthleteIndexed(scene, away, number) { const a = origCreate
 // reversals, and a low shuffle stance for defensive slides. No assets, a few multiplies per player.
 const _q = new T.Quaternion(), _q2 = new T.Quaternion();
 const cl = (x, lo, hi) => x < lo ? lo : x > hi ? hi : x;
+const ss = (a, b, x) => { const t = cl((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 function lean(h, a, p, g, dt, speed, sliding, busy) {
   if (!(dt > 0)) return;
   let f = h.fx;
@@ -442,9 +472,14 @@ function athleticBuild(h) {
   const ax = n => { const b = by(n); if (!b) return null; const q = b.parent.getWorldQuaternion(new T.Quaternion()).premultiply(m.getWorldQuaternion(new T.Quaternion()).invert()).invert(); return { b, x: new T.Vector3(1, 0, 0).applyQuaternion(q) }; };
   const legs = ['Left', 'Right'].map(s => ({ up: ax('mixamorig' + s + 'UpLeg'), kn: ax('mixamorig' + s + 'Leg'), ft: ax('mixamorig' + s + 'Foot') }));
   const arms = ARMS.map(by).filter(Boolean);
-  const lb = [...new Set([...legs.flatMap(l => [l.up?.b, l.kn?.b, l.ft?.b]), by('mixamorigSpine1'), by('mixamorigSpine2'), by('mixamorigNeck'), by('mixamorigHead'), ...arms].filter(Boolean))];
+  const lb = [...new Set([...legs.flatMap(l => [l.up?.b, l.kn?.b, l.ft?.b]), by('mixamorigSpine1'), by('mixamorigSpine2'), by('mixamorigNeck'), by('mixamorigHead'), ...arms, hips].filter(Boolean))]; // round 18: + hips rotation (restored, inertialized, rate-limited like the rest)
   h.st = { hips, hp: hips.position.clone(), down, lift: L1 - L0, L: L1, legs, bend: 0, arms, lb, lq: lb.map(b => b.quaternion.clone()), lq0: lb.map(b => b.quaternion.clone()) };
 }
+const ARMLIM0 = typeof location !== 'undefined' && /[?&]armlim=0/.test(location.search);
+const NORATE = typeof location !== 'undefined' && /[?&]rate=0/.test(location.search);
+const RATE_MAX = 22; // rad/s (~1260 deg/s): above any arm swing / stride in the clips, below a pop
+const SNAPYAW = typeof location !== 'undefined' && /[?&]yaw=0/.test(location.search);
+const QAON = typeof location !== 'undefined' && /[?&]qa\b/.test(location.search);
 const NOSTANCE = /[?&]stance=0/.test(location.search);
 // Round 17: knee joint limit. Twist of the knee's local rotation (vs bind) about its hinge axis (model X in the
 // thigh frame; +angle = flexion, as in stance()); a reversed bend past 2 deg is rotated back to straight.
@@ -568,8 +603,11 @@ function armsAndFeet(h, a, p, dt, mode) {
   if (!A) {
     const by = n => h.bones.find(o => o.name === 'mixamorig' + n);
     A = s.armRig = { sides: [['Left', 1], ['Right', -1]].map(([n, sg]) => ({ sg, sh: by(n + 'Arm'), el: by(n + 'ForeArm'), hd: by(n + 'Hand'), hip: by((sg > 0 ? 'Right' : 'Left') + 'UpLeg'), kn: by((sg > 0 ? 'Right' : 'Left') + 'Leg'), up: new T.Vector3(0, -1, 0), fo: new T.Vector3(0, -1, 0) })),
-      feet: ['LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase'].map(by), w: 0, gy: 0, fb: null };
+      feet: ['LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase'].map(by), w: 0, gy: 0, fb: null, chestF: new T.Vector3(0, 0, 1) };
+    // Round 18: hinge/twist limits from the bind pose (s.lq0 = bind local rotations)
+    for (const S of A.sides) if (S.sh && S.el && S.hd && !ARMLIM0) { armInit(S, b => { const k = s.lb.indexOf(b); return k >= 0 ? s.lq0[k] : b.quaternion; }); S.chestF = A.chestF; }
   }
+  A.chestF.set(Math.sin(a.yaw ?? 0), 0, Math.cos(a.yaw ?? 0));
   h.model.position.y = 0; h.model.updateMatrixWorld(true);
   if (!A.fb) { const iy = 1 / (a.root.scale.y || 1); A.fb = A.feet.map(f => f ? f.getWorldPosition(_v).y - a.root.position.y : 0); A.lo0 = Math.min(...A.fb); }
   const k = 1 - Math.exp(-(mode === 'idle' || mode === 'guard' || mode === 'handup' ? 12 : 30) * dt);
@@ -595,7 +633,8 @@ function armsAndFeet(h, a, p, dt, mode) {
       // model frame (+X = left side, +Z = forward) -> world
       const toW = v => new T.Vector3(v.x * lx + v.z * fx, v.y, v.x * lz + v.z * fz).normalize();
       aim(S.sh, S.sh, S.el, toW(S.up), A.w);
-      aim(S.el, S.el, S.hd, toW(S.fo), A.w);
+      const Fw = toW(S.fo); alignHinge(S, Fw, A.w); // round 18: bend the elbow in its hinge plane (humerus twisted to it)
+      aim(S.el, S.el, S.hd, Fw, A.w);
     }
   }
   // pin the lowest foot to the floor while grounded (world floor y = 0; the root carries p.jump)
@@ -682,7 +721,7 @@ export function setPlayerEnv(tex) {
 // elsewhere. Now (visual only): holds, catches, rebounds and inbounds drive both arms to the ball with 2-bone IK;
 // dribbles move the ball hand to the top of the ball and keep the ball outside the legs; during shot clips the ball is
 // pinned to the hands until release. a.ballOverride gives scene.mjs the ball position to draw this frame.
-const BR = .123, _s = new T.Vector3(), _e = new T.Vector3(), _h = new T.Vector3(), _t = new T.Vector3(), _p = new T.Vector3(), _d = new T.Vector3();
+const BR = .12, _s = new T.Vector3(), _e = new T.Vector3(), _h = new T.Vector3(), _t = new T.Vector3(), _p = new T.Vector3(), _d = new T.Vector3();
 function holderOf(g) {
   if (g.flight || g.loose || g.match?.tip) return -1;
   const ft = g.match?.freeThrows; if (ft) return ft.flight ? -1 : ft.shooter;
@@ -699,7 +738,9 @@ function ikArm(S, target, pole, w) {
   const elbow = _t.copy(_s).addScaledVector(_d, L1 * ca).addScaledVector(_p, L1 * Math.sqrt(1 - ca * ca));
   aim(S.sh, S.sh, S.el, _e.subVectors(elbow, _s).normalize().clone(), w);
   S.el.getWorldPosition(_e);
-  aim(S.el, S.el, S.hd, _h.subVectors(target, _e).normalize().clone(), w);
+  const Fd = _h.subVectors(target, _e).normalize().clone();
+  alignHinge(S, Fd, w); aim(S.el, S.el, S.hd, Fd, w); // round 18: hinge-correct IK
+  if (S.lim) limitArm(S, S.chestF);
 }
 // Round 16: foot locking. A foot that reaches the floor in the clip is pinned to that world spot (two-bone leg IK,
 // foot orientation kept) until the clip lifts it or the lock would stretch the leg; lock/unlock are blended, so
@@ -733,6 +774,20 @@ function footLock(h, a, p, dt, on) {
   }
   if (typeof window !== 'undefined' && window.__rrFoot) { const q = window.__rrFoot; q.n++; q.locked += (F[0].lock ? 1 : 0) + (F[1].lock ? 1 : 0); }
 }
+// Round 18: after a dunk the hand that threw it down grabs the front of the rim while the dunker hangs (p.hang),
+// then lets go on the way down (weight eases out over ~0.2 s).
+function rimHang(h, a, p, act, dt) {
+  const A = h.st?.armRig; if (!A) return;
+  const on = act?.kind === 'dunk' && act.released && !h.shot?.hold && p.jump > .2 && (p.hang > 0 || act.age < .55);
+  h.hangW = (h.hangW || 0) + ((on ? (p.hang > 0 ? 1 : Math.max(0, 1 - (act.age - .35) / .2)) : 0) - (h.hangW || 0)) * (1 - Math.exp(-18 * dt));
+  if (h.hangW < .02) return;
+  const far = (a.drawZ ?? 0) > COURT_MIRROR / 2, rz = far ? COURT_MIRROR + 5.25 : -5.25, dx = (a.drawX ?? 0), dz = (a.drawZ ?? 0) - rz, l = Math.hypot(dx, dz) || 1;
+  h.model.updateMatrixWorld(true);
+  const S = A.sides[0].hd.getWorldPosition(_v).y > A.sides[1].hd.getWorldPosition(_v2).y ? A.sides[0] : A.sides[1];
+  S.mid ??= h.bones.find(o => o.name === 'mixamorig' + (S.sg > 0 ? 'Left' : 'Right') + 'HandMiddle1');
+  const tgt = new T.Vector3(dx / l * .22, 3.05 + .03, rz + dz / l * .22).sub(palmOffset(S));
+  const yaw = a.yaw ?? 0; ikArm(S, tgt, new T.Vector3(S.sg * Math.cos(yaw), .2, -S.sg * Math.sin(yaw)).normalize(), h.hangW);
+}
 function palmOffset(S) { // wrist -> palm centre (toward the middle knuckle), world
   const m = S.mid || S.hd; return m.getWorldPosition(new T.Vector3()).sub(S.hd.getWorldPosition(new T.Vector3())).multiplyScalar(.7);
 }
@@ -742,7 +797,7 @@ function ballContact(h, a, p, g, i, team, act, ballAt, dt) {
   const A = h.st?.armRig; if (!A || typeof ballAt !== 'function' || /[?&]ballhand=0/.test(location.search)) return;
   const holder = holderOf(g);
   const recv = (g.pass && g.pass.to === i) || (g.loose && p.jump > .02) || (g.loose && !g.flight);
-  if (holder !== i && !recv) { h.reachW = 0; return; }
+  if (holder !== i && !recv && !(act?.released && h.shot?.hold)) { h.reachW = 0; for (const S of A.sides) S.ikw = 0; return; }
   const b0 = ballAt(g); if (!b0) return;
   const ball = new T.Vector3(b0.x, b0.y, b0.z);
   h.model.updateMatrixWorld(true);
@@ -751,13 +806,20 @@ function ballContact(h, a, p, g, i, team, act, ballAt, dt) {
   const rx = a.root.position.x, ry = a.root.position.y, rz = a.root.position.z;
   const side = (ball.x - rx) * lx + (ball.z - rz) * lz, front = (ball.x - rx) * fx + (ball.z - rz) * fz;
   const clipName = h.current?.getClip().name || '';
-  if (holder === i && clipName.startsWith('bb_') && act && !act.released && clipName !== 'bb_xo' && clipName !== 'bb_xo_l') {
-    // shot / layup / dunk: ball sits on the hands until release
-    const pL = A.sides[0].mid.getWorldPosition(new T.Vector3()), pR = A.sides[1].mid.getWorldPosition(new T.Vector3());
-    let c;
-    if (pL.distanceTo(pR) < .3) c = pL.add(pR).multiplyScalar(.5).add(new T.Vector3(fx, .6, fz).multiplyScalar(.07));
-    else { const S = pL.y > pR.y ? A.sides[0] : A.sides[1], m = pL.y > pR.y ? pL : pR; c = m.add(m.clone().sub(S.el.getWorldPosition(new T.Vector3())).normalize().multiplyScalar(BR * .85)); }
-    a.ballOverride = c; return;
+  const holdShot = act && clipName.startsWith('bb_') && (!act.released || (h.shot?.hold && /jumper|pull-up|layup|dunk|free throw/.test(act.kind)));
+  if ((holder === i || (act?.released && h.shot?.hold)) && holdShot && clipName !== 'bb_xo' && clipName !== 'bb_xo_l') {
+    // shot / layup / dunk: ball sits on the hands until release.
+    // Round 18: blended (not switched) between the two-hand cradle and the higher shooting hand, so the ball never
+    // pops when the hands come apart or the higher hand changes.
+    const place = () => {
+      const pL = A.sides[0].mid.getWorldPosition(new T.Vector3()), pR = A.sides[1].mid.getWorldPosition(new T.Vector3());
+      const two = pL.clone().add(pR).multiplyScalar(.5).add(new T.Vector3(fx, .6, fz).multiplyScalar(.07));
+      const one = S => { const m = S === A.sides[0] ? pL : pR; return m.clone().add(m.clone().sub(S.el.getWorldPosition(new T.Vector3())).normalize().multiplyScalar(BR * .85)); };
+      const wl = ss(-.07, .07, pL.y - pR.y), hi = one(A.sides[0]).multiplyScalar(wl).add(one(A.sides[1]).multiplyScalar(1 - wl));
+      return two.lerp(hi, ss(.24, .4, pL.distanceTo(pR)));
+    };
+    a.ballOverride = place(); a.ballFix = () => a.ballOverride.copy(place());
+    return;
   }
   const pole = sg => new T.Vector3(.75 * sg * lx - .3 * fx, -.6, .75 * sg * lz - .3 * fz).normalize();
   const moving = p.cross > .001 || !!p.move;
@@ -765,21 +827,28 @@ function ballContact(h, a, p, g, i, team, act, ballAt, dt) {
     // dribble: keep the ball outside the hip/thigh, hand meets the top of the ball.
     // Round 15: during a dribble move the sim's ball path (between the legs, behind the back, spin) is kept as is,
     // so the ball no longer snaps across the midline; the owning hand follows it the whole way.
-    const sg = side >= 0 ? 1 : -1, S = sg > 0 ? A.sides[0] : A.sides[1];
+    if (h.dsg == null || side * h.dsg < -.06) h.dsg = side >= 0 ? 1 : -1; // round 18: 6 cm hysteresis, no hand flicker
+    const sg = h.dsg, S = sg > 0 ? A.sides[0] : A.sides[1];
     if (!moving) {
       const sd = sg * cl(Math.abs(side), .27, .4), fr = cl(front, .1, .3); // round 11: ball at the hip, not floating in front
       ball.set(rx + lx * sd + fx * fr, ball.y, rz + lz * sd + fz * fr);
     }
     const top = _t.set(ball.x, cl(ball.y + BR + .02, ry + .5, ry + 1.12), ball.z).clone().sub(palmOffset(S));
     const behind = front < -.05;
-    ikArm(S, top, behind ? new T.Vector3(sg * lx + .4 * fx, -.5, sg * lz + .4 * fz).normalize() : pole(sg), 1);
+    const pw = behind ? new T.Vector3(sg * lx + .4 * fx, -.5, sg * lz + .4 * fz).normalize() : pole(sg);
+    S.pl = S.pl ? S.pl.lerp(pw, 1 - Math.exp(-14 * dt)).normalize() : pw; // round 18: the elbow pole eases (no flip)
+    S.ikw = Math.min(1, (S.ikw || 0) + dt / .06); S.lastT = top.clone();
+    for (const O of A.sides) if (O !== S) { if (O.ikw > .02 && O.lastT) { O.ikw *= Math.exp(-dt / .07); ikArm(O, O.lastT, O.pl || pole(O.sg), O.ikw); } else O.ikw = 0; }
+    ikArm(S, top, S.pl, S.ikw);
     // Round 15: in the upper part of the bounce the ball is carried by the palm (hand bone + palm offset), so the
     // hand and ball never show a gap at the push / receive, whatever the arm's reach is on that frame.
     h.model.updateMatrixWorld(true);
     const palm = S.hd.getWorldPosition(new T.Vector3()).add(palmOffset(S));
     const wC = cl((ball.y - ry - .42) / .24, 0, 1), wS = wC * wC * (3 - 2 * wC);
+    const ball0 = ball.clone();
     if (wS > 0) ball.lerp(_p.copy(palm).add(_d.set(0, -(BR + .012), 0)), wS);
     a.ballOverride = ball;
+    if (wS > 0) a.ballFix = () => { const pm = S.hd.getWorldPosition(new T.Vector3()).add(palmOffset(S)); a.ballOverride.copy(ball0).lerp(pm.add(new T.Vector3(0, -(BR + .012), 0)), wS); };
     if (QA_GAP) { // QA: palm-to-ball surface gap whenever the ball should be in the hand (upper part of the bounce)
       if (ball.y > ry + .62) { const gp = Math.max(0, palm.distanceTo(ball) - BR - .03); const q = (window.__rrGap ??= { n: 0, max: 0, sum: 0, over: 0 }); q.n++; q.sum += gp; q.max = Math.max(q.max, gp); if (gp > .06) q.over++; (window.__rrGapLog ??= []).push([+(ball.y - ry).toFixed(2), +(palm.y - ry).toFixed(2), +gp.toFixed(3), +side.toFixed(2), +front.toFixed(2), moving ? 1 : 0, +(palm.x-ball.x).toFixed(2), +(palm.z-ball.z).toFixed(2)]); if (window.__rrGapLog.length > 400) window.__rrGapLog.shift(); }
     }
@@ -794,5 +863,5 @@ function ballContact(h, a, p, g, i, team, act, ballAt, dt) {
     const goal = ball.clone().add(new T.Vector3(lx, 0, lz).multiplyScalar(S.sg * (BR + .015))).sub(palmOffset(S));
     ikArm(S, goal, pole(S.sg), h.reachW);
   }
-  if (holder === i) { const pL = A.sides[0].mid.getWorldPosition(new T.Vector3()), pR = A.sides[1].mid.getWorldPosition(new T.Vector3()); a.ballOverride = pL.add(pR).multiplyScalar(.5); }
+  if (holder === i) { const mid2 = () => A.sides[0].mid.getWorldPosition(new T.Vector3()).add(A.sides[1].mid.getWorldPosition(new T.Vector3())).multiplyScalar(.5); a.ballOverride = mid2(); a.ballFix = () => a.ballOverride.copy(mid2()); }
 }

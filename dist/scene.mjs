@@ -15,7 +15,7 @@ import {loadRosterFaces} from './roster-faces.mjs';
 import * as T from './vendor/three.module.min.js';
 import {createAthlete,poseAthlete,setBenchmarkSkin,setPlayerEnv} from './hooper-rig.mjs';
 import {startMovementPreview,stepMovementPreview} from './movement-preview.mjs';
-import {RIM,ballAt,clamp,mix,ROSTER} from './rules.mjs';
+import {RIM,ballAt,clamp,mix,ROSTER,TIP} from './rules.mjs';
 
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const up=V(0,1,0);
@@ -184,7 +184,7 @@ function makeBall(world){
   c.strokeStyle='#452913';c.lineWidth=5.6;for(const x of [0,128,256,384,512]){c.beginPath();c.moveTo(x,0);c.bezierCurveTo(x+50,61,x-50,187,x,256);c.stroke();}
   c.beginPath();c.moveTo(0,128);c.lineTo(512,128);c.stroke();
  }),roughness:.72});
- return mesh(new T.SphereGeometry(.123,20,14),mat,world);
+ return mesh(new T.SphereGeometry(.12,20,14),mat,world); // round 18: size-7 ball radius
 }
 export function createScene(canvas){
  const touch=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0;
@@ -212,6 +212,10 @@ export function createScene(canvas){
  centerCircle.rotation.x=-Math.PI/2;centerCircle.position.set(0,.016,mid);
  let farCrowd=null;
  const humans=ROSTER.map((name,i)=>createAthlete(scene,i>=5,name.split('#')[1])),ball=makeBall(scene);
+ // Round 18: the referee for the jump ball (same rig, grey/black kit, no number). Holds the ball with both hands,
+ // tosses it straight up, then jogs to the sideline and leaves the frame.
+ const referee=createAthlete(scene,false,'',2);referee.root.visible=referee.shadow.visible=false;
+ const refP={x:TIP.x0-.42,z:COURT_MIRROR*.5,face:Math.PI/2,vx:0,vz:0,jump:0,vy:0,action:null,guard:0,cross:0,hand:1};let refAway=9;
  const flames=ballFlames(T,scene);
  const ballShadow=mesh(geom.disc,new T.MeshBasicMaterial({transparent:true,depthWrite:false,
   map:surface(48,48,(c)=>{
@@ -287,6 +291,11 @@ export function createScene(canvas){
     }else poseAthlete(humans[i],g.players[i],g,i,dt,drawBall);
    }
   }
+  {const t=g.match?.tip;if(t){refAway=0;refP.x=TIP.x0-.42;refP.z=COURT_MIRROR*.5;refP.vx=0;refP.face=Math.PI/2;}else refAway+=dt;
+   const on=!showcase&&!g.drill&&!!g.match&&refAway<2.6;referee.root.visible=referee.shadow.visible=on;
+   if(on){if(!t&&refAway>.35){refP.vx=-2.6*Math.min(1,(refAway-.35)/.4);refP.x+=refP.vx*dt;refP.face=-Math.PI/2;}
+    const hold=!!t&&t.age<TIP.set+.09;
+    poseAthlete(referee,refP,{match:null,handler:hold?10:-1,team:hold?0:1,players:[refP],flight:null,pass:null,loose:null,charge:null,mode:'live',time:g.time},10,dt,()=>ballAt(g));}}
   marker.visible=!showcase;
   ball.visible=!showcase||showBall;
   marker.position.set(humans[g.user].drawX,.016,humans[g.user].drawZ);
@@ -298,7 +307,11 @@ export function createScene(canvas){
    let ov=null;for(let i=0;i<10;i++)if(humans[i].ballOverride){ov=humans[i].ballOverride;break;}
    const bc=ballCarry;
    if(ov){bc.w=Math.min(1,bc.w+dt/.1);const x=mix(b.x+bc.x,ov.x,bc.w),y=mix(b.y+bc.y,ov.y,bc.w),z=mix(b.z+bc.z,ov.z,bc.w);bc.x=x-b.x;bc.y=y-b.y;bc.z=z-b.z;ball.position.set(x,y,z);}
-   else{bc.w=0;const k=Math.exp(-dt/.09);bc.x*=k;bc.y*=k;bc.z*=k;ball.position.set(b.x+bc.x,Math.max(.123,b.y+bc.y),b.z+bc.z);}
+   else{
+    // round 18: the frame the hands let go, carry on from where the ball was drawn (plus its launch velocity), so a
+    // shot that starts from the drawn hand position has no offset to bleed off and nothing pops
+    if(bc.w>0&&renderedBall){const fb=(g.flight??g.match?.freeThrows?.flight)?.body,ddt=Math.min(dt,.05);bc.x=renderedBall.x+(fb?fb.vx*ddt:0)-b.x;bc.y=renderedBall.y+(fb?fb.vy*ddt:0)-b.y;bc.z=renderedBall.z+(fb?fb.vz*ddt:0)-b.z;}
+    bc.w=0;const k=Math.exp(-dt/.09);bc.x*=k;bc.y*=k;bc.z*=k;ball.position.set(b.x+bc.x,Math.max(.12,b.y+bc.y),b.z+bc.z);}
   }
  const motionShot=g.flight??g.match?.freeThrows?.flight;
  const hotOwner=burningOwner(g,showcase),hot=hotOwner!==null;
@@ -391,7 +404,7 @@ export function createScene(canvas){
   }
   return picked;
  }
- return {qaBall(){const v=ball.position.clone().project(camera);return {x:(v.x+1)/2,y:(1-v.y)/2,vis:ball.visible};},draw,resize,reset,pickTeammate,renderer,batched,setBudget(level){if(quality!==level){quality=level;setPlayerEnv(level>=1?null:envTex);resize();}},setShowcase(x){showcase=x;turntable=0;showPose='stance';walkthrough=null;compareMotion=false;needsResize=true;if(!x){reference=false;setBenchmarkSkin(humans[0],true);}},setShowPose(p){rep=null;walkthrough=null;lastMovementStage='';showPose=p;turntable=0;needsResize=true;},
+ return {qaBall(){const v=ball.position.clone().project(camera);return {x:(v.x+1)/2,y:(1-v.y)/2,vis:ball.visible,w:[ball.position.x,ball.position.y,ball.position.z]};},draw,resize,reset,pickTeammate,renderer,batched,setBudget(level){if(quality!==level){quality=level;setPlayerEnv(level>=1?null:envTex);resize();}},setShowcase(x){showcase=x;turntable=0;showPose='stance';walkthrough=null;compareMotion=false;needsResize=true;if(!x){reference=false;setBenchmarkSkin(humans[0],true);}},setShowPose(p){rep=null;walkthrough=null;lastMovementStage='';showPose=p;turntable=0;needsResize=true;},
  toggleMovementCompare(){compareMotion=!compareMotion;walkthrough=null;rep=null;lastMovementStage='';return compareMotion;},get movementStage(){return lastMovementStage;},
  compareBase(){if(!humans[0].skin)return null;reference=!reference;setBenchmarkSkin(humans[0],!reference);needsResize=true;return reference;},
  get benchmark(){return humans[0].skin?.triangles??0;},toggleCamera(){angleMode=1-angleMode;broadcast=null;needsResize=true;return angleMode?'BASELINE':'BROADCAST';},screenAxes(){

@@ -359,6 +359,7 @@ try{
   mode:g.mode,audioPlayed,coverage:g.coverage,handler:g.handler,team:g.team,user:g.user,changes:g.match?.changes??0,score:g.score,screen:g.screen,events:g.events.slice(-20),currentMessage,roster:g.players.length,period:g.period?.n??null,gameClock:g.period?.left??null,inbound:g.match?.inbound?{passer:g.match.inbound.passer,receiver:g.match.inbound.to,spot:g.match.inbound.spot,inFlight:!!g.match.inbound.release}:null,
   ball:view.qaBall?.(),ballW:(()=>{try{const b=ballAt(g);return b?{x:+b.x.toFixed(2),y:+b.y.toFixed(2),z:+b.z.toFixed(2)}:null;}catch(e){return null;}})(),drawCalls:view.renderer.info.render.calls,triangles:view.renderer.info.render.triangles,benchmark:view.benchmark,phase:g.rehearsal?.phase??g.drill?.stage??null
  })};
+ if(window.playNowQA)window.playNowQA.game=()=>g; // round 18 QA harness access
 }catch(e){
  console.error('Could not start the 3D court',e);
  title('3D COURT UNAVAILABLE','Open this link directly in Safari or Chrome to try again.');

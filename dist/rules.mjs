@@ -21,7 +21,8 @@ import {planFinish,finishSample} from './finish-flow.mjs';
 import {createMovingPullup,sampleMovingPullup} from './moving-pullup.mjs';
 import {bodyContact,defaultBounce,dribbleCycle,pickUp,sampleBounce,steerGuard,updateBounce} from './feel-physics.mjs';
 import {startBrake,brakeTick} from './drive-benchmark.mjs';
-import {launchBall,stepBall,stepFullCourtBall,COURT_MIRROR} from './ball-physics.mjs';
+import {launchBall,stepBall,stepFullCourtBall,COURT_MIRROR,shotAngle} from './ball-physics.mjs';
+import {releaseStart} from './shot-timing.mjs';
 export const RIM={x:0,y:3.05,z:-5.25};
 export const FAR_RIM={...RIM,z:COURT_MIRROR-RIM.z};
 const upper=p=>p.full?COURT_MIRROR+6.10:6.77;
@@ -76,26 +77,36 @@ function setupTip(g){
  g.match.inbound=null;g.match.tip={age:0,winner:g.rng()<.50?0:1,jump:false};
  say(g,g.period.n===1?'OPENING TIP':periodLabel(g.period.n)+' TIP','Both centers go up.');
 }
+// Round 18: a real jump ball. Set (~0.85 s): both centers square up in a crouch at the circle, the referee holds
+// the ball at chest height; toss straight up to ~3.6 m; both centers load and jump so their reach meets the ball
+// just after the apex; the winner tips it to a teammate on the wing; everyone else waits around the circle, then reacts.
+export const TIP={set:.85,y0:1.32,x0:-.3,apex:3.62,jumpLead:.36,tipAfter:.26,out:.5};
+const TIP_V0=Math.sqrt(2*9.81*(TIP.apex-TIP.y0)),TIP_AT=TIP_V0/9.81+TIP.tipAfter; // toss speed, time of the tip after the toss
+export function tipPhase(t){const u=t.age-TIP.set;return u<0?'set':u<TIP_AT?'toss':u<TIP_AT+TIP.out?'tipped':'done';}
 function tipBall(t){
- const a=t.age;
- return {x:a>.64?1.75*E(clamp((a-.64)/.48,0,1))*(t.winner===0?1:-1):0,
-  y:a<.64?1.55+1.56*Math.sin(Math.PI*a/.96):mix(2.91,1.19,E(clamp((a-.64)/.48,0,1))),
-  z:centerStripe+(a>.64?(t.winner===0?1:-1)*3.05*E(clamp((a-.64)/.48,0,1)):0)};
+ const u=t.age-TIP.set;
+ if(u<0)return {x:TIP.x0,y:TIP.y0-.06*Math.sin(Math.PI*clamp(t.age/TIP.set,0,1)),z:centerStripe};
+ if(u<TIP_AT)return {x:TIP.x0*(1-E(clamp(u/.3,0,1))),y:TIP.y0+TIP_V0*u-4.905*u*u,z:centerStripe};
+ const yc=TIP.y0+TIP_V0*TIP_AT-4.905*TIP_AT*TIP_AT,v=clamp((u-TIP_AT)/TIP.out,0,1),d=t.winner===0?1:-1;
+ return {x:1.75*E(v)*d,y:mix(yc,1.19,E(v))+.35*Math.sin(Math.PI*v),z:centerStripe+d*3.05*E(v)};
 }
 function tipTick(g,dt){
- const t=g.match.tip;t.age+=dt;
- if(t.age>.64){
+ const t=g.match.tip;t.age+=dt;const u=t.age-TIP.set,C=[1,6];
+ for(const i of C){const p=g.players[i];p.tipCrouch=!t.jump&&u<TIP_AT-TIP.jumpLead?1:0;}
+ if(u>=TIP_AT){
   const b=tipBall(t);
   for(const [i,p] of g.players.entries()){
-   if(i===1||i===6||Math.hypot(b.x-p.x,b.z-p.z)<.44)continue;
+   if(C.includes(i)||Math.hypot(b.x-p.x,b.z-p.z)<.44)continue;
    p.face=angle(p.face,Math.atan2(b.x-p.x,b.z-p.z),1-Math.exp(-8.1*dt));
   }
  }
- if(t.age>=.31&&!t.jump){
+ if(u>=TIP_AT-TIP.jumpLead&&!t.jump){
   t.jump=true;
-  for(const i of [1,6]){const p=g.players[i];p.jump=.001;p.vy=3.50;p.guard=.61;}
+  for(const i of C){const p=g.players[i];p.jump=.001;p.vy=3.5;p.guard=.61;p.tipReach=1;}
+  g.events.push('tip jump');
  }
- if(t.age<1.12)return;
+ if(u<TIP_AT+TIP.out)return;
+ for(const i of C){const p=g.players[i];p.tipCrouch=0;p.tipReach=0;}
  if(g.period.opening===null)g.period.opening=t.winner;
  const b=tipBall(t),team=t.winner;
  g.match.tip=null;possession(g,team,team*5,24,b);
@@ -268,7 +279,7 @@ function freeThrowRelease(g,automatic=false){
  const green=!automatic&&error<=THROW_WINDOW;
  const accurate=automatic?g.rng()<.78:green||g.rng()<clamp(.63-error*1.75,.05,.63);
  const end={...f.rim,x:accurate?0:(g.rng()<.5?-.291:.291)};
- const body=launchBall(start,end,.83);
+ const body=launchBall(start,end,.83,{deg:51}); // round 18: free throw ~51 deg
  f.flight={i:f.shooter,body,look:c.look,far:f.team===1,t:0,green,scored:false,scoredAt:null,contact:false};
  f.wait=0;g.charge=null;g.mode='free throw flight';
  p.action={kind:'jumper',age:0,released:true,releaseTime:c.t};p.follow=.48;
@@ -504,16 +515,18 @@ export function shootingUp(g){
  const releaseError=c.pull?.releaseQueued?-.25:(c.queuedAt??c.t)-c.look.target;
  const green=Math.abs(releaseError)<=Math.min(c.look.width,look.width);
  const made=!g.forceMiss&&look.range<9.4&&(green||g.rng()<Math.max(0,1-Math.abs(releaseError)/.28)*(.56-.45*look.contest));
- const start=ballAt(g), isForced=g.forceMiss;g.forceMiss=false;p.pivotFake=null;
+ const start=releaseStart(g,i,ballAt(g)), isForced=g.forceMiss;g.forceMiss=false;p.pivotFake=null; // round 18: from the hand on screen
  const direction=g.rng()<.5?-1:1;
  const miss=.24+g.rng()*.080+(isForced?.066:0);
  const end={x:made?0:direction*miss,y:RIM.y,z:RIM.z+(made?0:.085)};
  const kind=c.look.kind, dunk=kind==='dunk'&&start.y>=RIM.y+.08&&Math.hypot(start.x-end.x,start.z-end.z)<2.8;
- const dur=dunk?.24:clamp(.59+look.range*.049,.63,1.09);
- const body=launchBall(start,end,dur);
+ const jumper=kind!=='layup'&&kind!=='dunk';
+ const body=launchBall(start,end,dunk?.24:clamp(.59+look.range*.049,.63,1.09),jumper?{deg:shotAngle(Math.hypot(end.x-start.x,end.z-start.z),(end.y??3.05)-start.y)}:null);
+ const dur=jumper?body.t0:dunk?.24:clamp(.59+look.range*.049,.63,1.09);
  g.flight={i,t:0,dur,start,end,made:false,look,green,body,contact:false,scoredAt:null};
  if(!p.finishFlow&&!c.pull&&p.jump<=.015){p.jump=.001;p.vy=2.37;}
  p.action={kind,age:0,released:true,releaseTime:c.t};p.follow=.51;g.mode='shot';g.charge=null;
+ if(dunk&&p.jump>.25)p.hang=.3;
  g.events.push('shot');
 
  const finish=kind==='layup'||kind==='dunk';
@@ -968,7 +981,7 @@ function loosePass(g,b,v,from){
   reboundAge:0,passLoose:true,t:0};
  g.pass=null;g.match.inbound=null;g.mode='rebound';g.events.push('pass loose');
 }
-const BALL_R=.123;
+const BALL_R=.12;
 function chaser(g,q,team){let best=-1,bd=1e9;for(let i=team*5;i<team*5+5;i++){if(i===g.user)continue;const d=dist(g.players[i],q);if(d<bd){bd=d;best=i;}}return best;}
 // Round 16: a loose ball at shin/knee height glances off legs (body capsule ~0.2 m) instead of passing through.
 function deflectOffLegs(g,b){
@@ -1224,6 +1237,7 @@ export function tick(g,dt,input={x:0,z:0,boost:false}){
   p.guard=Math.max(0,p.guard-dt);p.follow=Math.max(0,p.follow-dt);p.steal=Math.max(0,p.steal-dt);
   if(p.moveShot)advanceMovingShot(p,dt);
   else if(p.finishFlow)advanceFinish(p,dt);
+  else if(p.hang>0){p.hang-=dt;p.vy=0;} // round 18: dunker hangs on the rim
   else if(p.jump>0){const jd=dt*JUMP_TIME;p.jump=Math.max(0,p.jump+p.vy*jd);p.vy-=13.6*jd;if(!p.jump)p.vy=0;}
  }
  if(g.match?.freeThrows){freeThrowTick(g,dt);return;}

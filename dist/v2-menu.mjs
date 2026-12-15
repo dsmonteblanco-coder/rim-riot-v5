@@ -23,7 +23,12 @@ export function matchupKits(ids = options.matchup) {
 export function teamLabels() { const [a, b] = matchupKits(); return [a.f.abbr, b.f.abbr]; }
 function hud() {
   const [a, b] = matchupKits();
-  setKits({ primary: a.kit.primary, shorts: a.kit.shorts, name: a.f.city }, { primary: b.kit.primary, shorts: b.kit.shorts, name: b.f.city });
+  // Round 18: trim (piping, numbers, wordmark) = the club's other colour unless it is too close to the jersey
+  const trimOf = (k, f) => { const c = [k.secondary, f.c2, f.c1, k.accent].find(c => c && dist(c, k.primary) > .3) || (dist(k.primary, '#ffffff') < .3 ? '#111111' : '#f3f3f3'); return c; };
+  const edgeOf = (k, t) => [k.accent, '#111111', '#f3f3f3'].find(c => c && dist(c, k.primary) > .25 && dist(c, t) > .25) || '#111111';
+  const ka = { primary: a.kit.primary, shorts: a.kit.shorts, name: a.f.city, word: a.f.nick || a.f.city }, kb = { primary: b.kit.primary, shorts: b.kit.shorts, name: b.f.city, word: b.f.nick || b.f.city };
+  ka.trim = trimOf(a.kit, a.f); ka.edge = edgeOf(a.kit, ka.trim); kb.trim = trimOf(b.kit, b.f); kb.edge = edgeOf(b.kit, kb.trim);
+  setKits(ka, kb);
   const home = document.querySelector('.score .team.teal'), away = document.querySelector('.score .team.clay');
   const label = (el, f, kit, before) => {
     let img = el.querySelector('img.teamlogo');

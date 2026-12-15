@@ -26,7 +26,8 @@ test('an offensive board extends the rep and resets the clock to 14',()=>{
  assert.ok(g.events.includes('offensive rebound'));assert.equal(g.team,0);assert.equal(g.mode,'live');assert.equal(g.clock,14);assert.equal(g.score[0],0);
 });
 test('a deep miss can be secured by the defense and start transition',()=>{
- const g=open('drop',true,()=>.03);run(g,.5);shoot(g);run(g,5.5);
+ // round 18: regulation rim (0.2286 m) changes the carom; rng .015 is the deep long-board case
+ const g=open('drop',true,()=>.015);run(g,.5);shoot(g);run(g,6.5);
  assert.ok(g.events.includes('defensive rebound'));assert.equal(g.team,1);assert.equal(g.last,'FORGE OUTLET');assert.equal(g.score[0],0);
 });
 test('running the shot clock out does not create a score',()=>{

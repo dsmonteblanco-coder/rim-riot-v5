@@ -7,8 +7,9 @@ function until(g,done,sec=4){for(let i=0;i<sec/STEP&&!done();i++)tick(g,STEP,inp
 test('opening tip is visible and starts the game clock only when the tip is won',()=>{
  const g=startMatch(newGame('drop',false,()=>.25),{seconds:180});
  assert.equal(g.mode,'tip');
- for(let i=0;i<60;i++)tick(g,STEP,input);
- assert.equal(g.period.left,180);assert.ok(ballAt(g).y>2.8);
+ // round 18: the referee sets, then tosses the ball straight up; it must clear the jumpers' reach
+ let top=0;for(let i=0;i<1.9/STEP;i++){tick(g,STEP,input);top=Math.max(top,ballAt(g).y);}
+ assert.equal(g.period.left,180);assert.ok(top>3.4);
  until(g,()=>g.mode==='live');
  assert.equal(g.period.left,180);assert.equal(g.period.opening,0);
  tick(g,STEP,input);assert.ok(g.period.left<180&&g.clock<24);
@@ -67,7 +68,7 @@ test('tap-to-switch changes only the controlled defender, not the ball or clock'
 test('all ten players face the center toss from their opening positions',()=>{
  for(const random of [.25,.75]){
   const g=startMatch(newGame('drop',false,()=>random),{seconds:180});
-  const center=ballAt(g);
+  const center={x:0,z:ballAt(g).z}; // round 18: the toss goes up at the center spot (the referee holds it just off it)
   for(const p of g.players){
    const dx=center.x-p.x,dz=center.z-p.z;
    const facing=(dx*Math.sin(p.face)+dz*Math.cos(p.face))/Math.hypot(dx,dz);
