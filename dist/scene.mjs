@@ -304,7 +304,9 @@ export function createScene(canvas){
  ball.material.emissive.setHex(hot?0xff4b09:0);
  ball.material.emissiveIntensity=hot?.47+.09*Math.sin(g.time*18):0;
  const spin=spinFromTravel(cut||sample?.cut?null:renderedBall,ball.position,dt,!!motionShot);
- ball.rotation.x+=spin.x;ball.rotation.z+=spin.z;
+ const body=motionShot?.body;
+ if(body&&body.wx!=null){ball.rotation.x+=body.wx*Math.min(dt,.05);ball.rotation.z+=body.wz*Math.min(dt,.05);} // round 13: show the real backspin
+ else{ball.rotation.x+=spin.x;ball.rotation.z+=spin.z;}
  renderedBall=ball.visible?{x:ball.position.x,y:ball.position.y,z:ball.position.z}:null;
  ballShadow.visible=ball.visible&&Math.abs(ball.position.x)<7.45;
  if(ballShadow.visible){

@@ -124,3 +124,7 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - Phone/lite now keeps: skin normal maps (roughness map still desktop-only), maple grain multiply on the floor, anisotropy 8 on floor + grain (was 4 / grain off) so planks don't smear at the broadcast angle.
 - Jersey numbers: front (15 cm) + back (22 cm) alpha-tested planes, kit-contrast colour, placed each frame from the Spine2 world position + yaw (attach() to the cm-scaled mixamo bone drifted). onKits recolours them.
 - fps WebKit lite: before 11.6/12.0, after 11.9/11.1 (noise).
+## Round 13 — ball physics (Dec 14, 2026)
+- ball-physics.mjs: shots leave with ~2.4 rev/s backspin (launchBall adds wx/wz). bounce() is now an impulse contact for a hollow ball (I=2/3 mR²): restitution on the normal, Coulomb friction (mu .42) on the contact-point slip incl. spin, capped by mu·normal impulse, spin updated from the friction impulse. Gives soft rim bounces, kick-back on the floor, rolling on the ring, bites on the glass. Rim e .58 (round 11), glass .6.
+- scene.mjs shows the real spin in flight. Net reaction (netImpulse/updateNet) unchanged but drives the new mesh net.
+- tests/ball-contact.test.mjs (3): rim drop rebound < .45 m, backspin sense + checks up on the bounce vs spinless, glass bank loses speed. 225/225.

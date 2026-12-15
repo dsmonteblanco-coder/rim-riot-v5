@@ -9,13 +9,32 @@ export function launchBall(start,end,duration){
  // Ensure enough descent angle for the whole ball to fit through the hoop.
  const t=Math.max(.18,duration,Math.sqrt(Math.max(0,dy+Math.hypot(dx,dz)*.92)*2/GRAVITY));
  return {x:start.x,y:start.y,z:start.z,vx:(end.x-start.x)/t,
-  vy:dy/t+.5*GRAVITY*t,vz:(end.z-start.z)/t,t:0,scored:false,falls:0};
+  vy:dy/t+.5*GRAVITY*t,vz:(end.z-start.z)/t,t:0,scored:false,falls:0,...backspin(dx,dz)};
 }
-function bounce(b,nx,ny,nz,e,friction){
+// Round 13: a jumper leaves the hand with ~2.4 rev/s of backspin (axis = travel x up, so the top of the ball turns
+// back toward the shooter). Spin then trades with sliding at every contact (below).
+export const SHOT_SPIN=15;
+function backspin(dx,dz){const h=Math.hypot(dx,dz)||1;return {wx:-dz/h*SHOT_SPIN,wy:0,wz:dx/h*SHOT_SPIN};}
+// Round 13: impulse contact for a hollow ball (I = 2/3 m R^2). Normal: restitution e. Tangential: Coulomb friction
+// mu acting on the contact-point slip (linear + spin), capped at mu * normal impulse; it converts backspin into a
+// soft bounce/kick back, lets the ball roll around the ring, and bites on the glass. 'friction' keeps a small
+// rolling loss so the old tuned scenes stay close.
+function bounce(b,nx,ny,nz,e,friction,mu=.42){
  const v=b.vx*nx+b.vy*ny+b.vz*nz;
  if(v>=0)return;
- const vx=b.vx-nx*v,vy=b.vy-ny*v,vz=b.vz-nz*v;
- b.vx=vx*friction-nx*v*e;b.vy=vy*friction-ny*v*e;b.vz=vz*friction-nz*v*e;
+ const wx=b.wx||0,wy=b.wy||0,wz=b.wz||0,R=BALL_RADIUS;
+ // contact point r = -n R ; slip u = v_t + w x r
+ const rx=-nx*R,ry=-ny*R,rz=-nz*R;
+ let ux=b.vx-nx*v+(wy*rz-wz*ry),uy=b.vy-ny*v+(wz*rx-wx*rz),uz=b.vz-nz*v+(wx*ry-wy*rx);
+ const us=Math.hypot(ux,uy,uz),cap=mu*(1+e)*-v;
+ let k=us>1e-9?Math.min(1/2.5,cap/us):0;
+ const dx=-ux*k,dy=-uy*k,dz=-uz*k; // change of linear velocity from friction
+ b.vx+=dx-nx*v*(1+e);b.vy+=dy-ny*v*(1+e);b.vz+=dz-nz*v*(1+e);
+ // tangential damping (old model) applied only to the part along the surface
+ const vn=b.vx*nx+b.vy*ny+b.vz*nz,f=Math.min(1,friction+.08);
+ b.vx=nx*vn+(b.vx-nx*vn)*f;b.vy=ny*vn+(b.vy-ny*vn)*f;b.vz=nz*vn+(b.vz-nz*vn)*f;
+ const s=1.5/(R*R);
+ b.wx=wx+s*(ry*dz-rz*dy);b.wy=wy+s*(rz*dx-rx*dz);b.wz=wz+s*(rx*dy-ry*dx);
 }
 export function stepBall(b,dt){
  const events={rim:false,board:false,floor:false,score:false};
