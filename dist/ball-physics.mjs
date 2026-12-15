@@ -27,9 +27,9 @@ export function stepBall(b,dt){
   // A finite glass rectangle, not an infinite wall extending through the court.
   if(Math.abs(b.x)<.935+BALL_RADIUS&&b.y>2.97-BALL_RADIUS&&b.y<4.02+BALL_RADIUS){
    if(z>=GLASS_NEAR+BALL_RADIUS&&b.z<GLASS_NEAR+BALL_RADIUS&&b.vz<0){
-    b.z=GLASS_NEAR+BALL_RADIUS;bounce(b,0,0,1,.73,.93);events.board=true;
+    b.z=GLASS_NEAR+BALL_RADIUS;bounce(b,0,0,1,.6,.9);events.board=true;
    }else if(z<=GLASS_FAR-BALL_RADIUS&&b.z>GLASS_FAR-BALL_RADIUS&&b.vz>0){
-    b.z=GLASS_FAR-BALL_RADIUS;bounce(b,0,0,-1,.69,.94);events.board=true;
+    b.z=GLASS_FAR-BALL_RADIUS;bounce(b,0,0,-1,.6,.9);events.board=true;
    }
   }
   const rx=b.x-HOOP.x,rz=b.z-HOOP.z,rad=Math.hypot(rx,rz);
@@ -39,7 +39,7 @@ export function stepBall(b,dt){
    if(n<contact&&n>1e-6){
     const inv=1/n,push=(contact+.0002)*inv;
     b.x=cx+nx*push;b.y=HOOP.y+ny*push;b.z=cz+nz*push;
-    bounce(b,nx*inv,ny*inv,nz*inv,.66,.93);events.rim=true;
+    bounce(b,nx*inv,ny*inv,nz*inv,.58,.82);events.rim=true; // round 11: real rim COR ~.5-.6 with tangential loss (was .66/.93: superball)
    }
   }
   if(!b.scored&&b.vy<0&&y>=HOOP.y&&b.y<HOOP.y){

@@ -39,3 +39,7 @@ Three.js is distributed with its license in vendor/THREE-LICENSE.txt.
 - Player skin maps assets/v2/hooper_skin_{light,tan,mid,dark}{,_n,_r}.jpg and assets/v2/hooper_stubble.png: from the Rim Riot v2 hooper (MakeHuman / MPFB system assets, CC0). Hair meshes are the CC0 MPFB hair already in hooper.glb. All players are fictional; looks are generated per roster slot.
 - assets/wood-grain.jpg: greyscale detail made from ambientCG WoodFloor051 (https://ambientcg.com/a/WoodFloor051), CC0 1.0.
 - Arena reflections (arena-env.mjs): procedural, original.
+
+## Round 11
+- Hoop, stanchion, glass, net texture: procedural (code in scene.mjs), no external assets.
+- Camera behaviour ported from Rim Riot v2 (own code).

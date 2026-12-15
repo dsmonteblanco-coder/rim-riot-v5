@@ -38,25 +38,29 @@ export function setKits(a, b) { kits[0] = { ...kits[0], ...a }; kits[1] = { ...k
 
 // Jersey: v2 keeps trim/number detail in vertex colours. Tint by scaling the
 // texture-free vertex colour toward the kit primary instead of flattening it.
+const OWN = new WeakMap();
 function recolor(o, part, kit) {
   const col = o.geometry.attributes.color; if (!col) { o.material.color = new T.Color(part === 'jersey' ? kit.primary : kit.shorts); return; }
-  if (!o.geometry.userData.rrBase) { o.geometry = o.geometry.clone(); o.geometry.userData.rrBase = Float32Array.from(col.array); }
+  // Round 11: the team-colour bug. Clones share one geometry, and BufferGeometry.clone() copies userData, so after the
+  // first player every jersey/shorts was the SAME buffer and the last team painted wins. Own the buffer per mesh.
+  if (OWN.get(o) !== o.geometry) { const base = o.geometry.userData.rrBase || Float32Array.from(col.array); o.geometry = o.geometry.clone(); o.geometry.userData.rrBase = base; OWN.set(o, o.geometry); }
   const base = o.geometry.userData.rrBase, c = o.geometry.attributes.color;
   const target = new T.Color(part === 'jersey' ? kit.primary : kit.shorts);
   // base average of the dominant cloth
   let r = 0, g = 0, b = 0; const n = c.count;
-  for (let k = 0; k < n; k++) { r += base[k*3]; g += base[k*3+1]; b += base[k*3+2]; }
-  r /= n; g /= n; b /= n; const avg = Math.max(.05, (r + g + b) / 3);
   const st = c.itemSize || 3;
+  for (let k = 0; k < n; k++) { r += base[k*st]; g += base[k*st+1]; b += base[k*st+2]; }
+  r /= n; g /= n; b /= n; const avg = Math.max(.05, (r + g + b) / 3);
+  o.material.color?.set?.(0xffffff); // round 11: the GLB shorts material is blue, which multiplied every kit into near-black
   for (let k = 0; k < n; k++) {
     const lum = (base[k*st] + base[k*st+1] + base[k*st+2]) / 3;
     if (part === 'jersey' && lum > avg * 1.9) { c.setXYZ(k, base[k*st], base[k*st+1], base[k*st+2]); continue; } // keep light trim / numbers
-    const f = lum / avg;
+    const f = .55 + .45 * Math.min(1.6, lum / avg); // round 11: keep folds, but the kit colour dominates
     c.setXYZ(k, Math.min(1, target.r * f), Math.min(1, target.g * f), Math.min(1, target.b * f));
   }
   c.needsUpdate = true;
 }
-const dressed = [];
+const dressed = []; if (typeof window !== "undefined") window.__rrDressed = dressed;
 onKits(() => { for (const d of dressed) d.model.traverse(o => { if (o.isMesh && (o.name === 'RR_Jersey' || o.name === 'RR_Shorts')) recolor(o, o.name === 'RR_Jersey' ? 'jersey' : 'shorts', kits[d.team]); }); });
 
 const m0t = o => o.material.transparent || /Hair|Lashes|Brows/.test(o.name);
@@ -176,22 +180,26 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     h.sliding = 1; h.slideV = Math.abs(vr0);
     }
   }
-  else if (speed > 4.6) want = 'sprint';
-  else if (speed > 2.2) want = 'run';
-  else if (speed > .35) want = onBall ? (p.hand < 0 && has('dribble_l') ? 'dribble_l' : 'dribble') : 'walk';
+  // Round 11: gait thresholds with hysteresis (no flicker between clips) and a jog band so walk never plays at 2x.
+  else if (speed > (h.gait === 'sprint' ? 4.2 : 4.8)) want = 'sprint';
+  else if (speed > (h.gait === 'run' || h.gait === 'sprint' ? 1.45 : 1.9)) want = 'run';
+  else if (speed > (h.gait === 'idle' ? .45 : .25)) want = onBall ? (p.hand < 0 && has('dribble_l') ? 'dribble_l' : 'dribble') : 'walk';
   else if (onBall) want = p.hand < 0 && has('dribble_l') ? 'dribble_l' : 'dribble';
   // Round 7: touchdown starts a 0.32 s knee-bend absorb (the old landT path never fired).
   if (h.wasAir && p.jump <= .05) h.landT = .32;
   if (h.landT > 0) h.landT -= dt;
   h.wasAir = p.jump > .08;
   const sliding = want === 'slide_l' || want === 'slide_r';
-  play(h, want, .16);
+  const loco = w => w === 'walk' || w === 'run' || w === 'sprint';
+  // longer, eased fades between locomotion states and into/out of a stop (was a flat .16 s pop)
+  play(h, want, loco(want) && loco(h.gait) ? .3 : (want === 'idle' && loco(h.gait)) || (loco(want) && h.gait === 'idle') ? .34 : .2);
+  h.gait = loco(want) || want === 'idle' ? want : 'other';
   const cur = h.current;
   if (cur) {
     // Round 8: playback = ground speed / the clip's own foot speed (measured at load), so planted feet don't skate.
     const v0 = GAIT[want];
     if (h.back && g.team !== team && (want === 'run' || want === 'walk')) cur.timeScale = -cl(h.backV / v0 * 1.15, .45, 2.2);
-    else if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = cl(speed / v0, .55, 2.6);
+    else if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = cl(speed / v0, .4, 1.8); // round 11: wider match range = less foot skate
     else cur.timeScale = sliding ? cl(h.slideV / v0, .35, 2.2) : 1;
   }
   // three's mixer skips writing a bone whose track value did not change, so undo last frame's layers first
@@ -204,9 +212,9 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   followThrough(h, act, want);
   let bend = 0; // target knee-bend (rad at the hip) for the athletic stance layer
   if (!act && p.jump <= .05 && !(p.cross > .02)) {
-    if (sliding) bend = .2;
+    if (sliding) bend = .4; // round 11: low slide stance (was .2, read as upright on the phone)
     else if (want === 'dribble' || want === 'dribble_l') bend = .34;
-    else if (g.team !== team && p.guard > .05) bend = .42;
+    else if (g.team !== team && (p.guard > .05 || p.handUp)) bend = .5;
     else if (want === 'idle') bend = .12;
   }
   stance(h, bend, dt);
@@ -389,7 +397,7 @@ function armsAndFeet(h, a, p, dt, mode) {
   A.w += ((mode ? 1 : 0) - A.w) * (1 - Math.exp(-10 * dt));
   if (A.w > .01 && !/[?&]arms=0/.test(location.search)) {
     const yaw = a.yaw ?? 0, fx = Math.sin(yaw), fz = Math.cos(yaw), lx = Math.cos(yaw), lz = -Math.sin(yaw); // world forward / model +X
-    const amp = { walk: .35, run: .55, sprint: .72 }[mode] || 0, flex = { walk: .35, run: 1.3, sprint: 1.35 }[mode] || 0;
+    const amp = { walk: .32, run: .6, sprint: .8 }[mode] || 0, flex = { walk: .22, run: .85, sprint: 1.0 }[mode] || 0; // round 11: less elbow (forearms read as 'zombie' at 90°)
     // gait phase: how far the right thigh is ahead of the left (antisymmetric, so the arms always counter-swing)
     let ph = 0;
     if (amp) { const t0 = A.sides[0], t1 = A.sides[1]; const fwd = S => S.hip && S.kn ? (_v.subVectors(S.kn.getWorldPosition(_v2), S.hip.getWorldPosition(_v3)), (_v.x * fx + _v.z * fz) / Math.max(.1, _v.length())) : 0; ph = cl((fwd(t0) - fwd(t1)) / .7, -1, 1); h.gph = ph * amp; }
@@ -399,11 +407,11 @@ function armsAndFeet(h, a, p, dt, mode) {
       if (mode === 'contest') { U = nv(.22 * sg, 1, .12); F = nv(.12 * sg, 1, .2); } // round 9c: contest = both arms up, apart (no crossing into the head)
       else if (mode === 'handup') { // Round 10a: on-ball, one hand high to the shot, the other low to the dribble
         if (sg > 0) { U = nv(.2, .85, .45); F = nv(.08, .95, .25); } else { U = nv(-.5, -.78, .32); F = nv(-.28, .05, .95); } }
-      else if (mode === 'guard') { U = nv(.5 * sg, -.78, .32); F = nv(.28 * sg, .05, .95); }
+      else if (mode === 'guard') { U = nv(.34 * sg, -.9, .2); F = nv(.3 * sg, -.25, .92); } // round 11: hands active at the hips, not an A-pose
       else if (amp) {
-        const t = amp * ph * sg; // left arm (sg 1) goes forward with the right leg
+        const t = amp * ph * sg - .06; // left arm (sg 1) goes forward with the right leg; slight backward rest
         U = nv(.14 * sg, -Math.cos(t), Math.sin(t)); F = nv(.03 * sg, -Math.cos(t + flex), Math.sin(t + flex));
-      } else { U = nv(.17 * sg, -1, .06); F = nv(.09 * sg, -.9, .4); }
+      } else { U = nv(.1 * sg, -1, .02); F = nv(.05 * sg, -.95, .25); }
       if (mode) { S.up.lerp(U, k).normalize(); S.fo.lerp(F, k).normalize(); }
       // model frame (+X = left side, +Z = forward) -> world
       const toW = v => new T.Vector3(v.x * lx + v.z * fx, v.y, v.x * lz + v.z * fz).normalize();
@@ -543,7 +551,7 @@ function ballContact(h, a, p, g, i, team, act, ballAt, dt) {
   if (holder === i && ball.y < ry + .82 && !act) {
     // dribble: keep the ball outside the hip/thigh, hand meets the top of the ball
     const sg = side >= 0 ? 1 : -1, S = sg > 0 ? A.sides[0] : A.sides[1];
-    const sd = sg * Math.max(Math.abs(side), .3), fr = Math.max(front, .16);
+    const sd = sg * cl(Math.abs(side), .27, .4), fr = cl(front, .1, .3); // round 11: ball at the hip, not floating in front
     ball.set(rx + lx * sd + fx * fr, ball.y, rz + lz * sd + fz * fr);
     const top = _t.set(ball.x, cl(ball.y + BR + .02, ry + .62, ry + 1.02), ball.z).clone().sub(palmOffset(S));
     ikArm(S, top, pole(sg), 1);

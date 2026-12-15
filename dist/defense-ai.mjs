@@ -14,7 +14,7 @@ export function moveProfile(i) {
 // On-ball cushion: tight inside the arc, sag outside shooting range, tighter late in the shot clock.
 export function onBallCushion(handlerToRim, clock = 24) {
   const d = handlerToRim;
-  let c = d > 8.4 ? 1.55 : d > 7.3 ? lerp(.95, 1.55, (d - 7.3) / 1.1) : d > 4.4 ? .95 : lerp(.72, .95, clip((d - 1.8) / 2.6, 0, 1));
+  let c = d > 8.4 ? 1.25 : d > 7.3 ? lerp(.82, 1.25, (d - 7.3) / 1.1) : d > 4.4 ? .82 : lerp(.66, .82, clip((d - 1.8) / 2.6, 0, 1));
   if (clock < 6) c -= .18 * (1 - clock / 6);
   return Math.max(.6, c);
 }

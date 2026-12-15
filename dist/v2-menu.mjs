@@ -13,6 +13,10 @@ export function matchupKits(ids = options.matchup) {
   let k1 = franchiseKit(f1, 'home', 1);
   if (dist(k0.primary, k1.primary) < .22) k1 = franchiseKit(f1, 'away', 1);
   if (dist(k0.primary, k1.primary) < .22) k1 = { ...k1, primary: f1.c2, shorts: f1.c2 };
+  // Round 11: two light kits (white vs gold) read as the same team under warm arena light; the away side goes dark.
+  const lum = h => { const n = parseInt(h.slice(1), 16); return ((n >> 16 & 255) * .3 + (n >> 8 & 255) * .59 + (n & 255) * .11) / 255; };
+  if (lum(k0.primary) > .5 && lum(k1.primary) > .5) { const dark = [f1.c2, f1.c1].find(c => c && lum(c) < .4) || '#1b1b2a'; k1 = { ...k1, primary: dark, shorts: dark }; }
+  else if (lum(k0.primary) < .4 && lum(k1.primary) < .4) k1 = franchiseKit(f1, 'away', 1);
   return [{ f: f0, kit: k0 }, { f: f1, kit: k1 }];
 }
 

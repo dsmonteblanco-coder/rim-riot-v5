@@ -2,6 +2,7 @@ import {spinFromTravel,netImpulse,updateNet} from './ball-presentation.mjs';
 import {burningOwner} from './on-fire.mjs';
 import {ballFlames} from './ball-flames.mjs';
 import {cameraDisc,followBroadcast,cameraEye,broadcastFov} from './broadcast-camera.mjs';
+import {steadyCamera} from './steady-camera.mjs';
 import {batchArena} from './arena-batches.mjs';
 import {presentFrame} from './frame-flow.mjs';
 import {broadcastFocus} from './transition-play.mjs';
@@ -78,24 +79,44 @@ function boardTexture(){
  });
 }
 const solidNet=new T.LineBasicMaterial({color:0xe2e9dd,transparent:true,opacity:.82});
+// Round 11: realistic pro-style hoop. Padded stanchion with an overhanging arm, clear glass board with a white
+// border, shooter's square and bottom pad, orange breakaway rim on a flange, and a white mesh net (one textured
+// mesh, alpha-tested, deformed by updateNet). A handful of draws; no lights, no extra passes.
+let netTex=null;
+const QACAM=typeof location!=='undefined'&&/[?&]qacam=/.test(location.search)?new URLSearchParams(location.search).get('qacam').split(',').map(Number):null;
+function netTexture(){
+ if(netTex)return netTex;
+ const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');
+ x.clearRect(0,0,64,64);x.strokeStyle='#fff';x.lineWidth=5;x.lineCap='round';
+ x.beginPath();x.moveTo(0,0);x.lineTo(64,64);x.moveTo(64,0);x.lineTo(0,64);x.moveTo(-32,32);x.lineTo(32,96);x.moveTo(32,-32);x.lineTo(96,32);x.stroke();
+ netTex=new T.CanvasTexture(c);netTex.wrapS=netTex.wrapT=T.RepeatWrapping;netTex.repeat.set(6,2.2);netTex.anisotropy=2;netTex.colorSpace=T.SRGBColorSpace;
+ return netTex;
+}
 function addHoop(world){
- const steel=paint('#243648',.38,.36),orange=paint('#ff6430',.37,.2),rail=paint('#6a7a85',.5,.26);
- box(world,steel,0,.23,-7.27,1.55,.46,1.0);box(world,steel,0,1.62,-7.26,.31,2.97,.34);
- box(world,rail,0,3.37,-6.65,.18,.14,1.35);
- const glass=new T.MeshPhysicalMaterial({color:'#b7e3ee',transparent:true,opacity:.30,roughness:.25,depthWrite:false,side:T.DoubleSide});
- box(world,glass,0,3.49,-5.69,1.83,1.06,.055);
- const white=flat('#f0eee1');
- for(const y of [2.97,4.01])box(world,white,0,y,-5.65,1.88,.035,.035);
- for(const x of [-.93,.93])box(world,white,x,3.49,-5.65,.035,1.08,.035);
- for(const y of [3.10,3.51])box(world,white,0,y,-5.65,.60,.034,.024);
- for(const x of [-.30,.30])box(world,white,x,3.30,-5.65,.034,.41,.024);
- box(world,orange,0,3.045,-5.57,.20,.065,.25);
- const rim=mesh(new T.TorusGeometry(.229,.019,10,36),orange,world);rim.rotation.x=-Math.PI/2;rim.position.set(0,3.05,-5.25);
- const nodes=[],idx=[];
- for(let j=0;j<5;j++)for(let i=0;i<12;i++){const a=(i+j*.48)*Math.PI/6,r=mix(.223,.137,j/4);nodes.push(Math.cos(a)*r,-j*.091,Math.sin(a)*r);}
- for(let j=0;j<4;j++)for(let i=0;i<12;i++){const a=j*12+i,b=a+12;idx.push(a,b,a,(j+1)*12+(i+11)%12);}
- const netGeom=new T.BufferGeometry();netGeom.setAttribute('position',new T.Float32BufferAttribute(nodes,3));netGeom.setIndex(idx);
- const net=new T.LineSegments(netGeom,solidNet);net.name='basket-net';net.position.copy(rim.position);net.frustumCulled=false;world.add(net);
+ const steel=paint('#2c3946',.42,.45),pad=paint('#16365f',.8,.02),orange=paint('#ff5a1f',.36,.35),white=flat('#f4f6f2');
+ // stanchion: padded base, padded pole, arm over the baseline to the board
+ box(world,pad,0,.52,-7.62,1.34,1.04,1.18);
+ box(world,pad,0,1.45,-7.5,.42,1.0,.42);
+ box(world,steel,0,2.4,-7.58,.24,2.0,.24);
+ box(world,steel,0,3.42,-6.62,.2,.2,1.95);
+ const brace=box(world,steel,0,3.02,-7.05,.12,.12,1.25);brace.rotation.x=.62;
+ box(world,steel,0,3.25,-5.74,.9,.05,.05);box(world,steel,0,3.42,-5.74,.05,.42,.05); // board mount behind the glass
+ const glass=new T.MeshBasicMaterial({color:'#e6f6ff',transparent:true,opacity:.16,depthWrite:false,side:T.DoubleSide});
+ const g=box(world,glass,0,3.49,-5.685,1.83,1.07,.03);g.name='backboard-glass';g.renderOrder=2;
+ for(const y of [2.98,4.0])box(world,white,0,y,-5.664,1.83,.05,.012);
+ for(const x of [-.89,.89])box(world,white,x,3.49,-5.664,.05,1.07,.012);
+ for(const y of [3.07,3.51])box(world,white,0,y,-5.664,.61,.05,.012);
+ for(const x of [-.28,.28])box(world,white,x,3.29,-5.664,.05,.46,.012);
+ box(world,pad,0,2.935,-5.68,1.9,.07,.09); // bottom board pad
+ box(world,orange,0,3.03,-5.6,.26,.09,.12);  // breakaway flange / spring housing
+ box(world,orange,0,3.05,-5.5,.06,.025,.12);
+ const rim=mesh(new T.TorusGeometry(.229,.017,8,40),orange,world);rim.rotation.x=-Math.PI/2;rim.position.set(0,3.05,-5.25);rim.name='rim';
+ const nodes=[],uv=[],idx=[],R=5,C=13;
+ for(let j=0;j<R;j++)for(let i=0;i<C;i++){const a=i/(C-1)*Math.PI*2,r=mix(.226,.13,Math.pow(j/(R-1),.85));nodes.push(Math.cos(a)*r,-j*.108,Math.sin(a)*r);uv.push(i/(C-1),1-j/(R-1));}
+ for(let j=0;j<R-1;j++)for(let i=0;i<C-1;i++){const a=j*C+i,b=a+C;idx.push(a,b,a+1,a+1,b,b+1);}
+ const netGeom=new T.BufferGeometry();netGeom.setAttribute('position',new T.Float32BufferAttribute(nodes,3));netGeom.setAttribute('uv',new T.Float32BufferAttribute(uv,2));netGeom.setIndex(idx);
+ const net=new T.Mesh(netGeom,new T.MeshBasicMaterial({color:'#f2f2ee',map:netTexture(),alphaTest:.45,side:T.DoubleSide}));
+ net.name='basket-net';net.position.copy(rim.position);net.frustumCulled=false;world.add(net);
  return {net,rest:nodes};
 }
 function arena(world){
@@ -331,14 +352,15 @@ export function createScene(canvas){
     camP.lerp(V(8.4,5.30,focus+(portrait?6.9:5.45)),f);
     camT.lerp(V(toX,1.12,aim),f);
    }else{
-    const q=cameraDisc(g,b,camera.aspect);
-    broadcast=followBroadcast(broadcast,q,dt);
-    const eye=cameraEye(broadcast),look=broadcast.look;
+    // Round 11: steady v2-style broadcast camera (fixed height/pitch, dead zone, damped, clamped to the court).
+    broadcast=steadyCamera(broadcast,g,b,dt);
+    const eye=broadcast.eye,look=broadcast.look;
     camP.set(eye.x,eye.y,eye.z);camT.set(look.x,look.y,look.z);
    }
   }
   else if(angleMode){camP.lerp(V(target.x*.21,5.28,8.7+pan*.28),f);camT.lerp(V(toX,1.0,-2.06+pan*.48),f);}
   else{camP.lerp(V(11.35+toX*.26,5.82,1.82+pan*.74),f);camT.lerp(V(-.24+toX*.70,1.03,-1.69+pan*.65),f);}
+  if(QACAM){camP.set(QACAM[0],QACAM[1],QACAM[2]);camT.set(QACAM[3],QACAM[4],QACAM[5]);}
   camera.position.copy(camP);camera.lookAt(camT);
   flames.draw(b,camera,g.time,hot,g.flight?.body??g.players[hotOwner],g.match?.fire?.at??-10);
   renderer.render(scene,camera);
