@@ -19,10 +19,28 @@ export function athleticSteer(p,tx,tz,dt,aim,cover=false){
  const speed=Math.hypot(p.vx,p.vz),want=Math.hypot(tx,tz);
  const dot=speed>.1&&want>.1?(tx*p.vx+tz*p.vz)/(speed*want):1;
  const turn=want>.4&&speed>1.15?unit((1-dot)/1.3):0;
- const loadRate=want<.16?24:turn>.63?18.5:lerp(15.8,11.9,turn);
- let dx=tx-p.vx,dz=tz-p.vz;
- const scale=Math.min(1,loadRate*dt/(Math.hypot(dx,dz)||1));
- p.vx+=dx*scale;p.vz+=dz*scale;
+ // Round 10a: momentum from measured pro numbers. Speeding up ~6.5 m/s2 (guards ~7.5, bigs ~5.2, tapering
+ // near top speed), braking ~9 m/s2 (guards ~10, bigs ~7.4), and a speed-dependent lateral (turn) limit.
+ // A hard cut at speed first plants and brakes, then re-accelerates with a short burst.
+ const pr=p.prof||{accel:1,quick:1};
+ if(p.burst>0)p.burst=Math.max(0,p.burst-dt);
+ const hardCut=speed>2.4&&want>.4&&dot<.25;
+ if(hardCut)p.burst=.28;
+ if(p.ctl||!p.prof){
+  // The player under the thumb keeps the tuned crisp response; CPU players (with a profile) get full momentum.
+  const loadRate=want<.16?24:turn>.63?18.5:lerp(15.8,11.9,turn);
+  let dx=tx-p.vx,dz=tz-p.vz;const scale=Math.min(1,loadRate*dt/(Math.hypot(dx,dz)||1));
+  p.vx+=dx*scale;p.vz+=dz*scale;
+ }else if(speed<.35){
+  let dx=tx-p.vx,dz=tz-p.vz;const m=Math.hypot(dx,dz)||1,lim=7.2*pr.accel*dt;
+  if(m>lim){dx*=lim/m;dz*=lim/m;}p.vx+=dx;p.vz+=dz;
+ }else{
+  const ux=p.vx/speed,uz=p.vz/speed,along=tx*ux+tz*uz,px=tx-ux*along,pz=tz-uz*along;
+  const acc=(6.5*pr.accel*(1-.55*Math.min(1,speed/7))+(p.burst>0&&!hardCut?2.2:0))*dt,brk=9*pr.quick*(want<.16?1.15:1)*dt;
+  const ns=speed+Math.max(-brk,Math.min(acc,along-speed));
+  const lat=(hardCut?2.5:lerp(10.5,6.2,Math.min(1,speed/6)))*pr.quick*dt,pm=Math.hypot(px,pz)||1,pk=Math.min(1,lat/pm);
+  p.vx=ux*ns+px*pk;p.vz=uz*ns+pz*pk;
+ }
  p.motionLoad=lerp(p.motionLoad??0,Math.max(turn,want<.12?unit(speed/4.5)*.62:0),1-Math.exp(-12*dt));
  const now=Math.hypot(p.vx,p.vz),travel=Math.atan2(p.vx,p.vz);
  const watch=aim&&Math.hypot(aim.x-p.x,aim.z-p.z)>.23?Math.atan2(aim.x-p.x,aim.z-p.z):null;

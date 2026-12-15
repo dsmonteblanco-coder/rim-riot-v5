@@ -30,7 +30,7 @@ export function possessionInput(g){
  if(g.mode==='team pass'){r.phase='PASS';return still;}
  if(g.mode!=='live'||g.team!==0)return still;
  if(!r.cross&&g.time>.23)r.cross=dribbleMove(g);
- if(!r.pass&&g.time>.83){r.pass=passTeammate(g,1)||passBest(g);}
+ if(!r.pass&&g.time>.83){r.pass=passTeammate(g,3)||passBest(g);}
  if(r.pass&&g.events.includes('team catch 0')){
   r.catchAt??=g.time;r.phase='GATHER';
   if(g.charge){if(g.charge.t>=g.charge.look.target)shootingUp(g);return still;}

@@ -13,6 +13,7 @@ import {newGameClock,advanceGameClock,restartPeriod,stepPeriod,periodLabel} from
 import {solvePlayerContacts,settleContact,contactMotion,readMatchup,steerAlongContact,recoverFromCut} from './player-contact.mjs';
 import {lineup,paintHelp,commitHelp,spacedDriveLane,guardGap,bestOutlet,spacedSpot,passingWindow,passAimActive,aimedReceiver} from './team-play.mjs';
 import {athleticSteer,closeoutSpeed} from './athletic-motion.mjs';
+import {moveProfile,defSpot,boxOutSpot,offBallMove} from './defense-ai.mjs';
 import {restartSpot,selectInbound,handoffPoint,inboundPosition,laneTarget,markTarget} from './transition-play.mjs';
 import {planFinish,finishSample} from './finish-flow.mjs';
 import {createMovingPullup,sampleMovingPullup} from './moving-pullup.mjs';
@@ -44,7 +45,7 @@ export function newGame(coverage='drop',forceMiss=false,rng=Math.random){
 }
 export function startMatch(g,config=null){
  g.match={age:0,changes:0,far:false,inbound:null};
- for(const p of g.players)p.full=true;
+ for(const [i,p] of g.players.entries()){p.full=true;p.prof=moveProfile(i);p.ctl=i===g.user;}
  if(config){
   g.period=newGameClock(config.seconds??180);g.fouls=newFoulLedger();
   setupTip(g);
@@ -632,7 +633,8 @@ function playerSpot(g,i,handler,rim){
   return {x:lane.x,z:lane.z};
  }
  const slot=m.lanes?.indexOf(i)??((i-handler+5)%5-1);
- return spacedDriveLane(lane,h,i,rim,slot,m.driveRead?.side);
+ const base=spacedDriveLane(lane,h,i,rim,slot,m.driveRead?.side);
+ return m.driveRead?base:offBallMove(m.offball??={},i,base,rim,g.time);
 }
 function teamReads(g,rim){
  const m=g.match,h=g.players[g.handler],depth=dist(h,rim);
@@ -753,6 +755,7 @@ export function ballAt(g){
  return p.controlCatch&&!g.charge?controlBall(p,p.controlCatch,b):b;
 }
 function steer(p,x,z,dt,max=4.0,turnAim=null,amount=1,cover=false,opponents=null,responsive=false){
+ if(p.prof)max*=p.prof.top;
  const amp=Math.min(1,Math.hypot(x,z))*amount, norm=Math.hypot(x,z)||1;
  const blend=1-Math.exp(-(amp>.045?10:17)*dt);
  const [tx,tz]=opponents?steerAlongContact(p,opponents,x/norm*amp*max,z/norm*amp*max,responsive):[x/norm*amp*max,z/norm*amp*max];
@@ -774,7 +777,16 @@ function steer(p,x,z,dt,max=4.0,turnAim=null,amount=1,cover=false,opponents=null
  if(turnAim&&dist(p,turnAim)>.21)p.face=angle(p.face,Math.atan2(turnAim.x-p.x,turnAim.z-p.z),1-Math.exp(-11*dt));
  else if(len(p)>.23)p.face=angle(p.face,Math.atan2(p.vx,p.vz),1-Math.exp(-11*dt));
 }
-function seek(p,target,dt,max=4,face=null,ease=1,cover=false,opponents=null){steer(p,(target.x-p.x)*ease,(target.z-p.z)*ease,dt,max,face,1,cover,opponents);}
+// Round 10a: arrive without overshoot (speed you can still stop from) and hold still once settled (no jitter).
+let calmSeek=false;
+function seek(p,target,dt,max=4,face=null,ease=1,cover=false,opponents=null){
+ if(!calmSeek){p.settled=false;steer(p,(target.x-p.x)*ease,(target.z-p.z)*ease,dt,max,face,1,cover,opponents);return;}
+ const dx=target.x-p.x,dz=target.z-p.z,d=Math.hypot(dx,dz);
+ if(p.settled?d<.3:d<.09){p.settled=true;steer(p,0,0,dt,0,face,1,cover,opponents);return;}
+ p.settled=false;
+ const arrive=Math.min(max,Math.sqrt(2*7.5*Math.max(0,d-.1)),d*ease*max);
+ steer(p,dx/(d||1)*arrive/(max||1),dz/(d||1)*arrive/(max||1),dt,max,face,1,cover,opponents);
+}
 const spot=i=>({x:squad[i][0],z:squad[i][1]});
 function separation(g,dt){
  if(g.match&&!g.drill){
@@ -867,7 +879,7 @@ function live(g,dt,input){
   const read=g.match?readMatchup(d,mark,g.time,on):mark;
   const rz=RIM.z-read.z,rx=RIM.x-read.x,n=Math.hypot(rx,rz)||1;
   let aim={x:read.x+rx/n*(on?.95:.55),z:read.z+rz/n*(on?.95:.55)},speed=on?3.93:3.25;
-  if(g.match&&!on)aim=markTarget(read,0,false,RIM.z);
+  if(g.match){aim=defSpot(read,h,RIM,on,g.clock);d.handUp=on&&dist(h,RIM)<8.2;d.defRole=aim.kind;}
   if(g.match){
    speed=on?4.57:5.05;
    const help=g.match.help;
@@ -1092,7 +1104,7 @@ function matchDefense(g,dt,input){
    const mark=g.players[m.marks[i]],on=m.marks[i]===g.handler;
    const read=readMatchup(p,mark,g.time,on);
    const lane=on?read:lerpSpot(read,laneTarget(m.marks[i],g.handler,1,b,m.lanes),.23);
-   const main=markTarget(lane,1,m.marks[i]===g.handler,rim.z),gap=dist(p,mark);
+   const main=defSpot(on?read:lane,b,rim,on,g.clock),gap=dist(p,mark);p.handUp=on&&dist(b,rim)<8.2;p.defRole=main.kind;
    const dest=m.help?.helper===i?m.help.step:m.help?.rotate===i?lerpSpot(main,markTarget(g.players[m.help.open],1,false,rim.z),.44):main;
    if(i===contest)p.guard=Math.max(p.guard,.15);
    seek(p,dest,dt,gap<2.85?closeoutSpeed(p,mark,dest.x-p.x,dest.z-p.z,5.7):5.7,
@@ -1138,13 +1150,15 @@ function advanceMovingShot(p,dt){
  if(q.done)p.moveShot=null;
 }
 export function tick(g,dt,input={x:0,z:0,boost:false}){
+ calmSeek=!!g.match&&(g.mode==='live'||g.mode==='match defense');
  if(g.mode==='over'||g.mode==='period break')return;
  const expired=advanceGameClock(g,dt);
  if(expired&&g.mode!=='shot'){
   if(g.match?.pendingFoul)settleFoul(g,g.match.pendingFoul,false);else periodEnds(g);return;
  }
  g.time+=dt;
- for(const p of g.players){
+ for(const [pi,p] of g.players.entries()){
+  p.ctl=pi===g.user;
   if(g.match)settleContact(p,dt);
   if(p.pivotFake)p.pivotFake.age=Math.min(.85,p.pivotFake.age+dt);
   if(p.passPose){p.passPose.age+=dt;if(p.passPose.age>.46)p.passPose=null;}
@@ -1190,6 +1204,11 @@ export function tick(g,dt,input={x:0,z:0,boost:false}){
    else if(g.match&&i!==g.user){
     const team=actualTeam(f.i),rim=f.far?FAR_RIM:RIM,dir=team===0?-1:1;
     const crash=i%5===1||i%5===3, s=i%5===1?1:-1;
+    if(actualTeam(i)!==team&&f.t>.35){
+     // Round 10a: defenders find their man and box out (between him and the rim, facing him).
+     const marks=assignments(g),own=team===0?i-5:marks[i],man=g.players[own];
+     if(man&&own!==f.i){const bo=boxOutSpot(man,rim);seek(p,bo,dt,3.6,man,1.5,true);continue;}
+    }
     // Keep wings out of the lane during the shot; only the frontcourt crashes.
     const aim=crash?{x:1.34*s+(actualTeam(i)===team?.45:0),z:rim.z-dir*(actualTeam(i)===team?1.48:2.28)}
       :{x:clamp(p.x,-6,6),z:rim.z-dir*(5.25+i%5*.90)};

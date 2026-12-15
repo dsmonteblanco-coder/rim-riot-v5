@@ -109,7 +109,10 @@ export function createAthlete(scene, away, number) {
 function play(h, name, fade = .18, once = false) {
   const next = h.actions[name] || h.actions.idle; if (!next) return;
   if (h.current === next && !once) return;
+  const LOCO = /^(walk|run|sprint)$/, prev = h.current;
   next.reset(); next.enabled = true;
+  // Round 10a: walk/run/sprint swap at the same point of the stride (normalized phase), so feet don't pop.
+  if (!once && prev && LOCO.test(name) && LOCO.test(prev.getClip().name)) { const d0 = prev.getClip().duration || 1; next.time = ((prev.time % d0 + d0) % d0) / d0 * next.getClip().duration; }
   if (once) { next.setLoop(T.LoopOnce, 1); next.clampWhenFinished = true; } else next.setLoop(T.LoopRepeat, Infinity);
   if (h.current && h.current !== next) next.crossFadeFrom(h.current, fade, false);
   next.play(); h.current = next;
@@ -163,9 +166,15 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     // Round 6: shuffle toward the side we are travelling (v2's rule: velS >= 0 -> slide_r), with hysteresis.
     const sy0 = Math.sin(a.yaw ?? p.face), cy0 = Math.cos(a.yaw ?? p.face);
     const vr0 = (p.vx || 0) * cy0 - (p.vz || 0) * sy0;
+    const vf0 = (p.vx || 0) * sy0 + (p.vz || 0) * cy0;
+    // Round 10a: retreating straight back = backpedal (locomotion clip played in reverse), lateral = slide.
+    h.back = vf0 < -.6 && -vf0 > Math.abs(vr0) * 1.2 ? 1 : h.back && vf0 < -.3 && -vf0 > Math.abs(vr0) * .8 ? 1 : 0;
+    if (h.back) { want = speed > 2.6 ? 'run' : 'walk'; h.backV = -vf0; }
+    else {
     if (Math.abs(vr0) > .25) h.slideR = vr0 > 0;
     want = h.slideR && has('slide_r') ? 'slide_r' : 'slide_l';
     h.sliding = 1; h.slideV = Math.abs(vr0);
+    }
   }
   else if (speed > 4.6) want = 'sprint';
   else if (speed > 2.2) want = 'run';
@@ -181,7 +190,8 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   if (cur) {
     // Round 8: playback = ground speed / the clip's own foot speed (measured at load), so planted feet don't skate.
     const v0 = GAIT[want];
-    if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = cl(speed / v0, .55, 2.6);
+    if (h.back && g.team !== team && (want === 'run' || want === 'walk')) cur.timeScale = -cl(h.backV / v0 * 1.15, .45, 2.2);
+    else if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = cl(speed / v0, .55, 2.6);
     else cur.timeScale = sliding ? cl(h.slideV / v0, .35, 2.2) : 1;
   }
   // three's mixer skips writing a bone whose track value did not change, so undo last frame's layers first
@@ -201,7 +211,8 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   }
   stance(h, bend, dt);
   lean(h, a, p, g, dt, speed, sliding, !!act || p.jump > .05 || p.cross > .02 || h.current?.getClip().name.startsWith('bb_'));
-  const armMode = !act && p.jump > .05 && g.team !== team ? 'contest' : act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
+  if (g.team === team) h.back = 0;
+  const armMode = !act && p.jump > .05 && g.team !== team ? 'contest' : !act && p.handUp && g.team !== team && p.jump <= .05 && !h.back ? 'handup' : act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
   armsAndFeet(h, a, p, dt, armMode);
   ballContact(h, a, p, g, i, team, act, ballAt, dt);
   // bone-scale reset: clips never carry scale, but keep every bone at its bind scale.
@@ -259,6 +270,10 @@ function lean(h, a, p, g, dt, speed, sliding, busy) {
   h.model.userData.fx = f; h.model.userData.slide = sliding ? (h.slideR ? 'R' : 'L') : '';
   h.model.rotation.set(f.pitch * .55, 0, -f.roll * .55);
   const bp = f.pitch * .45 + f.crouch, br = f.roll * .45;
+  // Round 10a: shoulders counter-rotate against the hips with the stride (twist about the spine axis).
+  const tw = busy || sliding ? 0 : cl((h.gph || 0) * cl(speed / 5, 0, 1) * .3, -.12, .12);
+  f.tw = (f.tw || 0) + (tw - (f.tw || 0)) * (1 - Math.exp(-18 * dt));
+  if (f.tw > .003 || f.tw < -.003) for (const s of f.sp) { s.y ??= new T.Vector3().crossVectors(s.z, s.x).normalize(); _q.setFromAxisAngle(s.y, f.tw * .5); s.b.quaternion.premultiply(_q); }
   if (bp > .004 || bp < -.004 || br > .004 || br < -.004) for (const s of f.sp) {
     _q.setFromAxisAngle(s.x, bp * .5); s.b.quaternion.premultiply(_q);
     if (br) { _q.setFromAxisAngle(s.z, -br * .5); s.b.quaternion.premultiply(_q); }
@@ -370,18 +385,20 @@ function armsAndFeet(h, a, p, dt, mode) {
   }
   h.model.position.y = 0; h.model.updateMatrixWorld(true);
   if (!A.fb) { const iy = 1 / (a.root.scale.y || 1); A.fb = A.feet.map(f => f ? f.getWorldPosition(_v).y - a.root.position.y : 0); A.lo0 = Math.min(...A.fb); }
-  const k = 1 - Math.exp(-(mode === 'idle' || mode === 'guard' ? 12 : 30) * dt);
+  const k = 1 - Math.exp(-(mode === 'idle' || mode === 'guard' || mode === 'handup' ? 12 : 30) * dt);
   A.w += ((mode ? 1 : 0) - A.w) * (1 - Math.exp(-10 * dt));
   if (A.w > .01 && !/[?&]arms=0/.test(location.search)) {
     const yaw = a.yaw ?? 0, fx = Math.sin(yaw), fz = Math.cos(yaw), lx = Math.cos(yaw), lz = -Math.sin(yaw); // world forward / model +X
     const amp = { walk: .35, run: .55, sprint: .72 }[mode] || 0, flex = { walk: .35, run: 1.3, sprint: 1.35 }[mode] || 0;
     // gait phase: how far the right thigh is ahead of the left (antisymmetric, so the arms always counter-swing)
     let ph = 0;
-    if (amp) { const t0 = A.sides[0], t1 = A.sides[1]; const fwd = S => S.hip && S.kn ? (_v.subVectors(S.kn.getWorldPosition(_v2), S.hip.getWorldPosition(_v3)), (_v.x * fx + _v.z * fz) / Math.max(.1, _v.length())) : 0; ph = cl((fwd(t0) - fwd(t1)) / .7, -1, 1); }
+    if (amp) { const t0 = A.sides[0], t1 = A.sides[1]; const fwd = S => S.hip && S.kn ? (_v.subVectors(S.kn.getWorldPosition(_v2), S.hip.getWorldPosition(_v3)), (_v.x * fx + _v.z * fz) / Math.max(.1, _v.length())) : 0; ph = cl((fwd(t0) - fwd(t1)) / .7, -1, 1); h.gph = ph * amp; }
     for (const S of A.sides) {
       if (!S.sh || !S.el || !S.hd) continue;
       const sg = S.sg; let U, F;
       if (mode === 'contest') { U = nv(.22 * sg, 1, .12); F = nv(.12 * sg, 1, .2); } // round 9c: contest = both arms up, apart (no crossing into the head)
+      else if (mode === 'handup') { // Round 10a: on-ball, one hand high to the shot, the other low to the dribble
+        if (sg > 0) { U = nv(.2, .85, .45); F = nv(.08, .95, .25); } else { U = nv(-.5, -.78, .32); F = nv(-.28, .05, .95); } }
       else if (mode === 'guard') { U = nv(.5 * sg, -.78, .32); F = nv(.28 * sg, .05, .95); }
       else if (amp) {
         const t = amp * ph * sg; // left arm (sg 1) goes forward with the right leg

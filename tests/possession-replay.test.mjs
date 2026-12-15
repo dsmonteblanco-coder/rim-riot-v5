@@ -20,7 +20,9 @@ test('the full possession includes a real pass, moving jumper, landing and recov
   box=Math.max(box,Math.abs(q.x),Math.abs(q.y));
  }
  assert.equal(g.last,'POSSESSION COMPLETE');
- for(const event of ['crossover','team pass 0','team catch 0','moving pull-up','rim collision','offensive rebound'])assert.ok(g.events.includes(event),event);
+ for(const event of ['crossover','team pass 0','team catch 0','moving pull-up','rim collision'])assert.ok(g.events.includes(event),event);
+ // Round 10a: real box-outs decide who rebounds, so either side may secure it.
+ assert.ok(g.events.some(e=>e==='offensive rebound'||e==='defensive rebound'),'rebound');
  for(const phase of ['DRIVE','CONTACT & CUT','PASS','GATHER','RELEASE','LAND','REBOUND','RECOVERY'])assert.ok(phases.has(phase),phase);
  assert.ok(box<.93,JSON.stringify({box}));
 });
