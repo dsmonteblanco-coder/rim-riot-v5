@@ -94,7 +94,7 @@ export function createAthlete(scene, away, number) {
     if (!L) return;
     const model = cloneSkeleton(L.scene);
     const idx = a._index ?? 0;
-    dressKit(model, team, idx); dressed.push({ model, team });
+    dressKit(model, team, idx); const rec = { model, team }; dressed.push(rec);
     a.root.add(model);
     // hide the v5 procedural body, keep the root, shadow and placement
     for (const c of a.root.children) if (c !== model) c.visible = false;
@@ -103,12 +103,50 @@ export function createAthlete(scene, away, number) {
     const actions = {};
     for (const [n, c] of Object.entries(L.clips)) actions[n] = mixer.clipAction(c);
     const bones = []; model.traverse(o => { if (o.isBone) bones.push(o); });
-    a.hooper = { model, mixer, actions, bones, current: null, team, oneShot: 0 };
+    a.hooper = { model, mixer, actions, bones, current: null, team, oneShot: 0 }; rec.h = a.hooper;
     athleticBuild(a.hooper);
     play(a.hooper, 'idle', .01);
+    try { numberPatches(a.hooper, number, team, scene); } catch (e) { console.warn('numbers', e); }
   });
   return a;
 }
+
+// Round 12: jersey numbers. One small alpha-tested plane on the chest and one on the back, parented to the upper
+// spine bone so they ride the torso. Colour follows the kit (light number on a dark kit, dark on a light kit).
+const numTex = new Map();
+function numberTexture(num, light) {
+  const key = num + (light ? 'L' : 'D'); if (numTex.has(key)) return numTex.get(key);
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  x.font = 'bold 44px Arial Black, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.lineWidth = 5; x.strokeStyle = light ? '#1a1a1a' : '#ffffff'; x.fillStyle = light ? '#ffffff' : '#141414';
+  x.strokeText(String(num), 32, 35); x.fillText(String(num), 32, 35);
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; numTex.set(key, t); return t;
+}
+const lumHex = h => { const c = new T.Color(h); return c.r * .3 + c.g * .59 + c.b * .11; };
+function numberPatches(h, number, team, root) {
+  if (!number || typeof document === 'undefined') return;
+  const spine = h.bones.find(o => o.name === 'mixamorigSpine2'); if (!spine) return;
+  const mats = []; h.nums = [];
+  for (const [side, depth, size, dy] of [[1, .118, .15, -.02], [-1, .112, .22, .02]]) {
+    const m = new T.MeshBasicMaterial({ map: numberTexture(number, lumHex(kits[team].primary) < .45), alphaTest: .5, polygonOffset: true, polygonOffsetFactor: -2 });
+    const q = new T.Mesh(new T.PlaneGeometry(size, size), m); q.frustumCulled = false; q.name = 'RR_Number'; q.visible = false;
+    root.add(q); h.nums.push({ q, side, depth, dy }); mats.push(m);
+  }
+  h.numSpine = spine; h.numMats = mats; h.numKey = number;
+}
+// world-space follow (attach() to the cm-scaled mixamo bone drifted): chest point + facing, once per frame
+const _nv = new T.Vector3(), _nf = new T.Vector3();
+function placeNumbers(h, a) {
+  if (!h.nums) return;
+  const yaw = a.yaw ?? 0; _nf.set(Math.sin(yaw), 0, Math.cos(yaw)); h.numSpine.getWorldPosition(_nv);
+  const parent = h.nums[0].q.parent; if (parent) parent.worldToLocal(_nv);
+  for (const n of h.nums) {
+    n.q.visible = h.model.visible !== false && a.root.visible !== false;
+    n.q.position.copy(_nv).addScaledVector(_nf, n.side * n.depth); n.q.position.y += n.dy;
+    n.q.rotation.set(0, yaw + (n.side > 0 ? 0 : Math.PI), 0);
+  }
+}
+onKits(() => { for (const d of dressed) { const h = d.h; if (h?.numMats) for (const m of h.numMats) { m.map = numberTexture(h.numKey, lumHex(kits[d.team].primary) < .45); m.needsUpdate = true; } } });
 
 function play(h, name, fade = .18, once = false) {
   const next = h.actions[name] || h.actions.idle; if (!next) return;
@@ -223,6 +261,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   const armMode = !act && p.jump > .05 && g.team !== team ? 'contest' : !act && p.handUp && g.team !== team && p.jump <= .05 && !h.back ? 'handup' : act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
   armsAndFeet(h, a, p, dt, armMode);
   ballContact(h, a, p, g, i, team, act, ballAt, dt);
+  placeNumbers(h, a);
   // bone-scale reset: clips never carry scale, but keep every bone at its bind scale.
   for (const b of h.bones) if (b.scale.x !== 1 || b.scale.y !== 1 || b.scale.z !== 1) b.scale.set(1, 1, 1);
   // v2 v4d4 fix: renormalize bone rotations so non-unit quaternions can't inflate limbs.
@@ -458,7 +497,7 @@ function tex(url, srgb) { const t = texLoader.load(url); t.flipY = false; t.colo
 function skinTex(name) {
   SKIN ??= {}; STUB ??= tex('./assets/v2/hooper_stubble.png', false);
   const u = './assets/v2/hooper_skin_' + name;
-  return SKIN[name] ??= { map: tex(u + '.jpg', true), n: LITE ? null : tex(u + '_n.jpg', false), r: LITE ? null : tex(u + '_r.jpg', false) };
+  return SKIN[name] ??= { map: tex(u + '.jpg', true), n: tex(u + '_n.jpg', false), r: LITE ? null : tex(u + '_r.jpg', false) }; // round 12: phone keeps the skin normal map
 }
 const bodyCache = new Map(), hairCache = new Map();
 // iPhone / touch: colour map only (normal + roughness maps cost fps in the throttled phone test)
@@ -469,7 +508,7 @@ function bodyMat(base, pr) {
   const key = pr.skin + pr.beard + pr.hairCol;
   if (bodyCache.has(key)) return bodyCache.get(key);
   const [tn, mul] = TONES[pr.skin], t = skinTex(tn);
-  const m = new T.MeshStandardMaterial({ map: t.map, normalMap: LITE ? null : t.n, roughnessMap: LITE ? null : t.r, normalScale: new T.Vector2(.8, .8), color: new T.Color(...mul), roughness: 1, metalness: 0, envMapIntensity: .55 });
+  const m = new T.MeshStandardMaterial({ map: t.map, normalMap: t.n, roughnessMap: LITE ? null : t.r, normalScale: new T.Vector2(.8, .8), color: new T.Color(...mul), roughness: 1, metalness: 0, envMapIntensity: .55 });
   const bk = { none: 0, stubble: .6, short: .95, full: 1 }[pr.beard] || 0;
   const u = { uStubble: { value: STUB }, uBeardK: { value: bk }, uBeardCol: { value: new T.Color(pr.hairCol).multiplyScalar(.55) } };
   m.onBeforeCompile = sh => {

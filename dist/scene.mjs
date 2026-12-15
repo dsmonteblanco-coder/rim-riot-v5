@@ -36,7 +36,7 @@ function segment(mesh,a,b,rx,rz){
 function surface(w,h,fn){
  const c=document.createElement('canvas');c.width=w;c.height=h;
  fn(c.getContext('2d'),w,h);
- const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
+ const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t;
 }
 function courtTexture(){
  return surface(1536,1344,(c,w,h)=>{
@@ -123,7 +123,8 @@ function arena(world){
  const lite9=matchMedia('(pointer:coarse)').matches&&!/[?&]lite=0/.test(location.search)||/[?&]lite=1/.test(location.search);
  const courtMat=new T.MeshStandardMaterial({map:courtTexture(),roughness:lite9?.57:.46,metalness:lite9?.075:.05});floorSheen(courtMat);
  // Round 9: real maple grain (CC0 ambientCG WoodFloor051, greyscale detail) multiplied over the plank layout.
- if(!lite9){const grain=new T.TextureLoader().load('./assets/wood-grain.jpg');grain.wrapS=grain.wrapT=T.RepeatWrapping;grain.anisotropy=4;
+ // Round 12: the phone gets the maple grain too (one 38 KB texture, one sample) and sharper oblique filtering.
+ {const grain=new T.TextureLoader().load('./assets/wood-grain.jpg');grain.wrapS=grain.wrapT=T.RepeatWrapping;grain.anisotropy=8;
   const u={uGrain:{value:grain}},prev=courtMat.onBeforeCompile;
   courtMat.onBeforeCompile=sh=>{prev(sh);Object.assign(sh.uniforms,u);
    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uGrain;')

@@ -120,3 +120,7 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - Ball: rim COR .58 / tangential .82 (was .66/.93 superball), glass .6/.9.
 - _headers: no-cache for html/js/mjs (revalidate every load), assets/vendor 1 day.
 - fps (WebKit iPhone 13 landscape lite, emulated): before 12.7/12.3/12.1, after 11.4/11.9/12.3 (noise ±0.5).
+## Round 12 — phone look (Dec 14, 2026)
+- Phone/lite now keeps: skin normal maps (roughness map still desktop-only), maple grain multiply on the floor, anisotropy 8 on floor + grain (was 4 / grain off) so planks don't smear at the broadcast angle.
+- Jersey numbers: front (15 cm) + back (22 cm) alpha-tested planes, kit-contrast colour, placed each frame from the Spine2 world position + yaw (attach() to the cm-scaled mixamo bone drifted). onKits recolours them.
+- fps WebKit lite: before 11.6/12.0, after 11.9/11.1 (noise).
