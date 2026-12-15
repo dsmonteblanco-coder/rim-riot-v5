@@ -52,3 +52,7 @@ Three.js is distributed with its license in vendor/THREE-LICENSE.txt.
 ## Round 16
 - assets/v2/mocap/mx_jog.glb, mx_run.glb, mx_sprint.glb, mx_strafe_l.glb, mx_strafe_r.glb (round 17): locomotion cycles from **Adobe Mixamo** (https://www.mixamo.com; Jogging, Run, Sprint, Left/Right Strafe Walking on the X Bot rig), downloaded by the project owner. Mixamo animations are free to use royalty-free in personal and commercial projects; they are shipped here only inside the game build (animation-only GLBs, no Mixamo character meshes), not as a standalone animation pack. The hooper rig (assets/v2/hooper.glb) was re-rested onto the Mixamo X Bot skeleton proportions/rest pose with tools/rerig_mixamo.py (original code; mesh, skin weights and textures unchanged) so these clips play natively. The earlier CMU locomotion cycles (cmu_*.glb) are no longer shipped.
 - Reference footage (broadcast and 2K camera framing, transition defense, drives) was watched only to calibrate camera height/distance and retreat timing; no frames or assets from it are in the game.
+
+Round 18 (Dec 15, 2026): no new third-party assets. The uniform look (scoop neck/armhole piping, side panels, waistband,
+chest wordmarks "Pines"/"Sunset", outlined block numbers, knit shading) is procedural (canvas textures + shader in
+kit-look.mjs), the referee reuses the existing hooper model, and all team names/logos are original (no NBA marks).
