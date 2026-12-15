@@ -348,4 +348,37 @@ function applyMocap(rig, gltf, clips, opts = {}, fileName = null) {
   }
   MOCAP.on = MOCAP.clips.length > 0;
 }
-export { applyMx2, applyBb, applyUal, applyMocap, armClampClip };
+// Round 17: the hooper skeleton now has the Mixamo standard rest (tools/rerig_mixamo.py), so a Mixamo clip plays
+// natively: bone rotations are copied as-is. Only the Hips rotation is re-expressed under our armature node, and the
+// Hips translation keeps just the vertical bob, scaled by pelvis height (the game owns travel).
+function nativeMocap(rig, gltf, clips, opts = {}, fileName = null) {
+  const A = {}, S = {}; rig.traverse(o => { if (/^mixamorig/.test(o.name)) A[o.name] = o; }); gltf.scene.traverse(o => { if (/^mixamorig/.test(o.name)) S[o.name] = o; });
+  if (!A.mixamorigHips || !S.mixamorigHips) throw new Error('native mocap: no hips');
+  rig.updateMatrixWorld(true); gltf.scene.updateMatrixWorld(true);
+  const Ph = A.mixamorigHips.parent.getWorldQuaternion(new T.Quaternion()), Px = S.mixamorigHips.parent.getWorldQuaternion(new T.Quaternion());
+  const fix = Ph.clone().invert().multiply(Px), q = new T.Quaternion();
+  const hA = A.mixamorigHips.getWorldPosition(new T.Vector3()), hS = S.mixamorigHips.getWorldPosition(new T.Vector3()), k = hA.y / Math.max(.3, hS.y);
+  const PxM = S.mixamorigHips.parent.matrixWorld, v = new T.Vector3();
+  const AB = A, wp = o => o.getWorldPosition(new T.Vector3());
+  const leg = wp(AB.mixamorigLeftUpLeg).distanceTo(wp(AB.mixamorigLeftLeg)) + wp(AB.mixamorigLeftLeg).distanceTo(wp(AB.mixamorigLeftFoot));
+  for (const c of gltf.animations) {
+    const name = (fileName && gltf.animations.length === 1) ? fileName : c.name, tr = [];
+    for (const t of c.tracks) {
+      const [node, prop] = t.name.split('.'); if (!A[node]) continue;
+      if (prop === 'quaternion') {
+        if (node !== 'mixamorigHips') { tr.push(t.clone()); continue; }
+        const vals = t.values.slice(); for (let i = 0; i < vals.length; i += 4) q.fromArray(vals, i).premultiply(fix).toArray(vals, i);
+        tr.push(new T.QuaternionKeyframeTrack(t.name, Array.from(t.times), Array.from(vals)));
+      } else if (prop === 'position' && node === 'mixamorigHips') {
+        const pv = [];
+        for (let i = 0; i < t.values.length; i += 3) { v.fromArray(t.values, i).applyMatrix4(PxM); const dy = (v.y - hS.y) * k;
+          const L = A.mixamorigHips.parent.worldToLocal(new T.Vector3(hA.x, hA.y + Math.min(.03, dy), hA.z)); pv.push(L.x, L.y, L.z); }
+        tr.push(new T.VectorKeyframeTrack(t.name, Array.from(t.times), pv));
+      }
+    }
+    clips[name] = new T.AnimationClip(name, c.duration, tr); MOCAP.clips.push(name);
+    const m = opts.meta?.[name]; if (m?.speed && m.leg) (MOCAP.speed ??= {})[name] = m.speed * leg / m.leg;
+  }
+  MOCAP.on = MOCAP.clips.length > 0; MOCAP.native = true;
+}
+export { applyMx2, applyBb, applyUal, applyMocap, nativeMocap, armClampClip };

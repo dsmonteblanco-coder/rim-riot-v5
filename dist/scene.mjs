@@ -360,7 +360,7 @@ export function createScene(canvas){
     camT.lerp(V(toX,1.12,aim),f);
    }else{
     // Round 11: steady v2-style broadcast camera (fixed height/pitch, dead zone, damped, clamped to the court).
-    broadcast=steadyCamera(broadcast,g,b,dt);
+    broadcast=steadyCamera(broadcast,g,b,dt,camera.aspect);
     const eye=broadcast.eye,look=broadcast.look;
     camP.set(eye.x,eye.y,eye.z);camT.set(look.x,look.y,look.z);
    }

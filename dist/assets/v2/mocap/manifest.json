@@ -1,38 +1,42 @@
 {
- "cmu_run": {
-  "src": "CMU 16_55",
-  "speed": 3.3153,
-  "leg": 0.8363,
-  "sec": 0.55
+ "mx_jog": {
+  "src": "Mixamo Jogging.fbx",
+  "speed": 0.0,
+  "leg": 0.889,
+  "sec": 2.5667,
+  "dx": 0.0,
+  "dy": -0.0
  },
- "cmu_jog": {
-  "src": "CMU 16_35",
-  "speed": 2.813,
-  "leg": 0.8363,
-  "sec": 0.7917
+ "mx_run": {
+  "src": "Mixamo Run.fbx",
+  "speed": 0.0,
+  "leg": 0.889,
+  "sec": 0.7333,
+  "dx": 0.0,
+  "dy": 0.0
  },
- "cmu_walk_drib": {
-  "src": "CMU 06_04",
-  "speed": 1.3157,
-  "leg": 0.8614,
-  "sec": 1.05
+ "mx_sprint": {
+  "src": "Mixamo Sprint.fbx",
+  "speed": 6.169,
+  "leg": 0.889,
+  "sec": 0.5333,
+  "dx": 0.0,
+  "dy": -3.29
  },
- "cmu_back": {
-  "src": "CMU 06_06",
-  "speed": 1.2269,
-  "leg": 0.8614,
-  "sec": 1.0917
+ "mx_strafe_l": {
+  "src": "Mixamo Left Strafe Walking.fbx",
+  "speed": 0.0,
+  "leg": 0.0087,
+  "sec": 1.0333,
+  "dx": -0.0,
+  "dy": 0.0
  },
- "cmu_side": {
-  "src": "CMU 06_08",
-  "speed": 1.2788,
-  "leg": 0.8614,
-  "sec": 0.6583
- },
- "cmu_stop": {
-  "src": "CMU 16_57",
-  "speed": 1.2645,
-  "leg": 0.8363,
-  "sec": 2.175
+ "mx_strafe_r": {
+  "src": "Mixamo Right Strafe Walking.fbx",
+  "speed": 0.0,
+  "leg": 0.0087,
+  "sec": 1.0333,
+  "dx": 0.0,
+  "dy": 0.0
  }
 }

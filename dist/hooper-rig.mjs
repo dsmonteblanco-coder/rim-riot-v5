@@ -4,7 +4,7 @@ import * as T from './vendor/three.module.min.js';
 import { GLTFLoader } from './vendor/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from './vendor/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkeleton } from './vendor/addons/utils/SkeletonUtils.js';
-import { applyMx2, applyBb, applyUal, applyMocap, MOCAP } from './hooper-retarget.mjs';
+import { applyMx2, applyBb, applyUal, applyMocap, nativeMocap, MOCAP } from './hooper-retarget.mjs';
 import { createAthlete as createV5, poseAthlete as poseV5 } from './athlete.mjs';
 
 const HAIR = ['RR_Hair_fade','RR_Hair_short','RR_Hair_crop','RR_Hair_buzz','RR_Hair_twists','RR_Hair_afro','RR_Hair_cornrows','RR_Hair_dreads','RR_Hair_bun','RR_Hair_fadebase'];
@@ -22,17 +22,12 @@ export const hooperReady = (() => {
     await rl.loadAsync('./assets/v2/hooper_bb.glb').then(y => applyBb(g.scene, y, clips)).catch(e => console.warn('bb retarget', e));
     // Round 15: Quaternius UAL (CC0) jog / sprint / walk for gait variety across the ten players.
     if (/[?&]ual=(1|all)/.test(location.search)) await rl.loadAsync('./assets/v2/hooper_ual.glb').then(y => applyUal(g.scene, y, clips)).catch(e => console.warn('ual retarget', e));
-    // Round 16: CMU Graphics Lab mocap (real run, jog, backpedal and side-shuffle cycles), on by default (?mocap=0 = off).
+    // Round 17: Mixamo locomotion (jog, run, sprint, left/right strafes) baked through the generic applyMocap path
+    // (tools/mixamo_to_glb.py). Replaces round 16's CMU cycles, whose retarget crouched/twisted. ?mocap=0 = off.
     if (!/[?&]mocap=0/.test(location.search)) {
       const meta = await fetch('./assets/v2/mocap/manifest.json').then(r => r.json()).catch(() => ({}));
-      for (const n of ['cmu_run', 'cmu_jog', 'cmu_back', 'cmu_side'])
-        await rl.loadAsync('./assets/v2/mocap/' + n + '.glb').then(y => applyMocap(g.scene, y, clips, { cmu_side: { mirror: true }, meta }, n)).catch(e => console.warn('mocap', n, e));
-      // defenders' backpedal and slide: legs/hips/trunk from the take, arms held from the idle (the arm layer owns them)
-      for (const n of ['cmu_back', 'cmu_side', 'cmu_side_m']) if (clips[n] && clips.idle) {
-        const c = clips[n], keep = c.tracks.filter(t => !/(Shoulder|Arm|Hand)/.test(t.name));
-        for (const t of clips.idle.tracks) if (/(Shoulder|Arm|Hand).*\.quaternion$/.test(t.name)) { const v = Array.from(t.values.slice(0, 4)); keep.push(new T.QuaternionKeyframeTrack(t.name, [0, c.duration], v.concat(v))); }
-        c.tracks = keep;
-      }
+      for (const n of MIXCLIPS)
+        await rl.loadAsync('./assets/v2/mocap/' + n + '.glb').then(y => (/[?&]mixbake=1/.test(location.search) ? applyMocap : nativeMocap)(g.scene, y, clips, { meta }, n)).catch(e => console.warn('mocap', n, e));
     }
     // Round 7: keep only rotations (+ Hips.position) so the athletic bone proportions below are not overwritten.
     for (const c of Object.values(clips)) c.tracks = c.tracks.filter(t => t.name.endsWith('.quaternion') || t.name === 'mixamorigHips.position');
@@ -165,7 +160,7 @@ onKits(() => { for (const d of dressed) { const h = d.h; if (h?.numMats) for (co
 function play(h, name, fade = .18, once = false) {
   const next = h.actions[name] || h.actions.idle; if (!next) return;
   if (h.current === next && !once) return;
-  const LOCO = /^(ual_|cmu_)?(walk|run|sprint|jog|back|side|side_m)$/, prev = h.current;
+  const LOCO = /^(ual_|cmu_|mx_)?(walk|run|sprint|jog|back|side|side_m|strafe_l|strafe_r)$/, prev = h.current;
   next.reset(); next.enabled = true;
   // Round 10a: walk/run/sprint swap at the same point of the stride (normalized phase), so feet don't pop.
   // Round 16: phase sync on the measured left-foot lift-off of each cycle (not raw normalized time), so the
@@ -174,7 +169,7 @@ function play(h, name, fade = .18, once = false) {
   if (once) { next.setLoop(T.LoopOnce, 1); next.clampWhenFinished = true; } else next.setLoop(T.LoopRepeat, Infinity);
   // Round 16: inertialization between locomotion/idle states: switch at once, then decay the pose offset
   // (old pose - new pose) to zero over ~0.24 s. No two-clip average, so no mushy mid-blend poses or foot slide.
-  const INL = /^(idle|(ual_|cmu_)?(walk|run|sprint|jog|back|side|side_m)|slide_[lr])$/;
+  const INL = /^(idle|(ual_|cmu_|mx_)?(walk|run|sprint|jog|back|side|side_m|strafe_l|strafe_r)|slide_[lr])$/;
   if (INERT && !once && prev && prev !== next && h.st && INL.test(name) && INL.test(prev.getClip().name)) { prev.stop(); h.inert = { t: 0, T: Math.max(.2, fade * .8), off: null }; }
   else if (h.current && h.current !== next) { h.inert = null; next.crossFadeFrom(h.current, fade, false); }
   next.play(); h.current = next;
@@ -257,12 +252,14 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   // longer, eased fades between locomotion states and into/out of a stop (was a flat .16 s pop)
   // Round 15: about half the players run on the UAL mocap cycles (different stride, arm carriage and bounce).
   const useUal = (UALALL || (i * 7 + 3) % 10 < 5) && !h.back && !h.stepTurn && UALMAP[want] && has(UALMAP[want]);
-  // Round 16: CMU mocap cycles drive run/jog, the real backpedal and the defensive side-shuffle when loaded.
+  // Round 17: Mixamo cycles drive jog/run/sprint and the defensive slides (strafes). Backpedal keeps the
+  // reversed native run/walk (no Mixamo backpedal take). A clip listed in MIXBAD falls back to the native gait.
   let mo = null;
-  if (!useUal && !h.stepTurn) {
-    if (h.back && g.team !== team && has('cmu_back') && (want === 'walk' || want === 'run')) mo = 'cmu_back';
-    else if ((want === 'slide_r' || want === 'slide_l') && has('cmu_side') && has('cmu_side_m')) { const r = GDIR.cmu_side === (GDIR.slide_r ?? -1) ? 'cmu_side' : 'cmu_side_m'; mo = want === 'slide_r' ? r : (r === 'cmu_side' ? 'cmu_side_m' : 'cmu_side'); }
-    else if (want === 'run' && has('cmu_run')) { h.cmuFast = speed > (h.cmuFast ? 3.2 : 3.6); mo = h.cmuFast || !has('cmu_jog') ? 'cmu_run' : 'cmu_jog'; }
+  const ok = n => has(n) && !MIXBAD.has(n);
+  if (!useUal && !h.stepTurn && !(h.back && g.team !== team)) {
+    if ((want === 'slide_r' || want === 'slide_l') && ok('mx_strafe_l') && ok('mx_strafe_r')) { const r = GDIR.mx_strafe_r === (GDIR.slide_r ?? -1) ? 'mx_strafe_r' : 'mx_strafe_l'; mo = want === 'slide_r' ? r : (r === 'mx_strafe_r' ? 'mx_strafe_l' : 'mx_strafe_r'); }
+    else if (want === 'run' && ok('mx_jog')) { h.mxFast = ok('mx_run') && speed > (h.mxFast ? 3.2 : 3.6); mo = h.mxFast ? 'mx_run' : 'mx_jog'; }
+    else if (want === 'sprint' && ok('mx_sprint')) mo = 'mx_sprint';
   }
   const clipW = useUal ? UALMAP[want] : mo || want;
   play(h, clipW, clipW.startsWith('bb_') && !clipW.startsWith('bb_xo') ? .3 : loco(want) && loco(h.gait) ? .3 : (want === 'idle' && loco(h.gait)) || (loco(want) && h.gait === 'idle') ? .34 : .2);
@@ -271,10 +268,9 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   if (cur) {
     // Round 8: playback = ground speed / the clip's own foot speed (measured at load), so planted feet don't skate.
     const v0 = GAIT[clipW] ?? GAIT[want];
-    if (clipW === 'cmu_back') cur.timeScale = cl(h.backV / v0, .45, 2.2);
-    else if (h.back && g.team !== team && (want === 'run' || want === 'walk')) cur.timeScale = -cl(h.backV / v0 * 1.15, .45, 2.2);
+    if (h.back && g.team !== team && (want === 'run' || want === 'walk')) cur.timeScale = -cl(h.backV / v0 * 1.15, .45, 2.2);
     else if (h.stepTurn) cur.timeScale = cl(Math.abs(h.turn) * .4, .6, 1.3);
-    else if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = cl(speed / v0 * (h.var?.cad ?? 1), .4, 1.8); // round 11: wider match range = less foot skate
+    else if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = cl(speed / v0 * (h.var?.cad ?? 1), .4, 1.8); // round 17: v0 of a mixamo clip = its own foot speed (in-place takes) // round 11: wider match range = less foot skate
     else cur.timeScale = sliding ? cl(h.slideV / v0, .35, 2.2) : 1;
   }
   // three's mixer skips writing a bone whose track value did not change, so undo last frame's layers first
@@ -287,11 +283,12 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   else h.mixer.update(Math.min(dt, .05));
   if (h.st) { const s = h.st; s.lc ??= s.lb.map(b => b.quaternion.clone()); s.hc ??= s.hips.position.clone(); for (let k = 0; k < s.lb.length; k++) s.lc[k].copy(s.lb[k].quaternion); s.hc.copy(s.hips.position); }
   if (h.inert && h.st) inertialize(h, dt);
+  if (/strafe/.test(h.current?.getClip().name || '')) trunkLimit(h, .24); // round 17: the Mixamo strafe walk sways ~25 deg; cap the side bend
   if (h.st) { const s = h.st; for (let k = 0; k < s.lb.length; k++) s.lq[k].copy(s.lb[k].quaternion); s.hp.copy(s.hips.position); }
   followThrough(h, act, want);
   let bend = 0; // target knee-bend (rad at the hip) for the athletic stance layer
   if (!act && p.jump <= .05 && !(p.cross > .02)) {
-    if (sliding) bend = /^cmu_side/.test(h.current?.getClip().name || '') ? .2 : .4; // round 11: low slide stance; round 16: the CMU shuffle is already low, add less
+    if (sliding) bend = .4; // round 11: low slide stance; round 16: the CMU shuffle is already low, add less
     else if (want === 'dribble' || want === 'dribble_l') bend = .34;
     else if (g.team !== team && (p.guard > .05 || p.handUp)) bend = .5;
     else if (want === 'idle') bend = .12;
@@ -305,6 +302,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   const armMode = !act && p.jump > .05 && g.team !== team ? 'contest' : !act && p.handUp && g.team !== team && p.jump <= .05 && !h.back ? 'handup' : act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
   armsAndFeet(h, a, p, dt, armMode);
   footLock(h, a, p, dt, !act && !(p.jump > .05) && !p.moveShot && !p.finishFlow && !(h.current?.getClip().name || '').startsWith('bb_'));
+  kneeLimit(h); // round 17: hinge limit, no hyperextended knees after blending/inertialization
   ballContact(h, a, p, g, i, team, act, ballAt, dt);
   placeNumbers(h, a);
   // bone-scale reset: clips never carry scale, but keep every bone at its bind scale.
@@ -445,9 +443,35 @@ function athleticBuild(h) {
   const legs = ['Left', 'Right'].map(s => ({ up: ax('mixamorig' + s + 'UpLeg'), kn: ax('mixamorig' + s + 'Leg'), ft: ax('mixamorig' + s + 'Foot') }));
   const arms = ARMS.map(by).filter(Boolean);
   const lb = [...new Set([...legs.flatMap(l => [l.up?.b, l.kn?.b, l.ft?.b]), by('mixamorigSpine1'), by('mixamorigSpine2'), by('mixamorigNeck'), by('mixamorigHead'), ...arms].filter(Boolean))];
-  h.st = { hips, hp: hips.position.clone(), down, lift: L1 - L0, L: L1, legs, bend: 0, arms, lb, lq: lb.map(b => b.quaternion.clone()) };
+  h.st = { hips, hp: hips.position.clone(), down, lift: L1 - L0, L: L1, legs, bend: 0, arms, lb, lq: lb.map(b => b.quaternion.clone()), lq0: lb.map(b => b.quaternion.clone()) };
 }
 const NOSTANCE = /[?&]stance=0/.test(location.search);
+// Round 17: knee joint limit. Twist of the knee's local rotation (vs bind) about its hinge axis (model X in the
+// thigh frame; +angle = flexion, as in stance()); a reversed bend past 2 deg is rotated back to straight.
+const _kd = new T.Quaternion();
+// Round 17: trunk roll limit (model Z): rotates Spine1 so the Spine1->Neck line leans at most mx rad sideways.
+const _tv = new T.Vector3(), _tw = new T.Vector3(), _tq = new T.Quaternion(), _tq2 = new T.Quaternion(), _tm = new T.Matrix4();
+function trunkLimit(h, mx) {
+  const s = h.st; if (!s) return;
+  s.tb ??= { sp: h.bones.find(o => o.name === 'mixamorigSpine1'), nk: h.bones.find(o => o.name === 'mixamorigNeck') };
+  const sp = s.tb.sp, nk = s.tb.nk; if (!sp || !nk) return;
+  h.model.updateMatrixWorld(true); _tm.copy(h.model.matrixWorld).invert();
+  sp.getWorldPosition(_tv).applyMatrix4(_tm); nk.getWorldPosition(_tw).applyMatrix4(_tm); _tw.sub(_tv);
+  const roll = Math.atan2(_tw.x, _tw.y), ex = roll - Math.max(-mx, Math.min(mx, roll)); if (Math.abs(ex) < 1e-3) return;
+  // model Z in Spine1's parent frame; +angle about +Z turns +Y toward -X, so rotate by +ex to remove the excess
+  sp.parent.getWorldQuaternion(_tq).premultiply(h.model.getWorldQuaternion(_tq2).invert()).invert();
+  _tv.set(0, 0, 1).applyQuaternion(_tq); _tq.setFromAxisAngle(_tv, ex); sp.quaternion.premultiply(_tq);
+}
+function kneeLimit(h) {
+  const s = h.st; if (!s || /[?&]kneelim=0/.test(location.search)) return;
+  for (const l of s.legs) {
+    const k = l.kn; if (!k) continue;
+    k.r ??= s.lq0?.[s.lb.indexOf(k.b)] || k.b.quaternion.clone();
+    _kd.copy(k.r).invert().premultiply(k.b.quaternion); // q * inv(rest): rotation in the parent frame
+    const th = 2 * Math.atan2(_kd.x * k.x.x + _kd.y * k.x.y + _kd.z * k.x.z, _kd.w);
+    if (th < -.035) { _kd.setFromAxisAngle(k.x, -th); k.b.quaternion.premultiply(_kd); }
+  }
+}
 function stance(h, target, dt) {
   const s = h.st; if (!s || NOSTANCE) return;
   // landing absorb: quick dip (~80 ms) then ease back up over the rest of 0.32 s
@@ -497,7 +521,9 @@ function applyInert(h, s, I, w) {
   s.hips.position.addScaledVector(I.hp, w);
 }
 const GPH = {}; // round 16: normalized time of the left foot's lift-off in each locomotion cycle (phase sync)
-const GAIT = { walk: 1.0, run: 3.0, sprint: 4.3, slide_l: 2.1, slide_r: 2.1, ual_walk: 1.0, ual_jog: 3.0, ual_sprint: 4.3, cmu_run: 3.0, cmu_jog: 2.7, cmu_back: 1.2, cmu_side: 1.6, cmu_side_m: 1.6 };
+const GAIT = { walk: 1.0, run: 3.0, sprint: 4.3, slide_l: 2.1, slide_r: 2.1, ual_walk: 1.0, ual_jog: 3.0, ual_sprint: 4.3, mx_jog: 2.7, mx_run: 3.6, mx_sprint: 5.5, mx_strafe_l: 1.4, mx_strafe_r: 1.4 };
+const MIXCLIPS = ['mx_jog', 'mx_run', 'mx_sprint', 'mx_strafe_l', 'mx_strafe_r'];
+const MIXBAD = new Set((typeof location !== 'undefined' && (location.search.match(/[?&]mixoff=([\w,]+)/) || [])[1] || '').split(',').filter(Boolean)); // QA / fallback switch
 const GDIR = {}; // round 16: travel sign along the model's local x for lateral cycles (+1 = moves to +x)
 const UALMAP = { walk: 'ual_walk', run: 'ual_jog', sprint: 'ual_sprint' };
 const UALALL = typeof location !== 'undefined' && /[?&]ual=all/.test(location.search);
@@ -510,7 +536,7 @@ function measureGait(scene, clips) {
       const N = 80, fr = [];
       for (let k = 0; k <= N; k++) { mixer.setTime(c.duration * k / N); m.updateMatrixWorld(true); fr.push([W(B.mixamorigLeftFoot), W(B.mixamorigRightFoot)]); }
       let lo = 9; for (const f of fr) lo = Math.min(lo, f[0].y, f[1].y);
-      let sum = 0, cnt = 0, sx = 0; const lat = /slide|side/.test(n);
+      let sum = 0, cnt = 0, sx = 0; const lat = /slide|side|strafe/.test(n);
       // phase: first frame where the left foot leaves the ground after a grounded frame
       for (let k = 1; k <= N; k++) if (fr[k - 1][0].y < lo + .035 && fr[k][0].y >= lo + .035) { GPH[n] = k / N; break; }
       for (let k = 1; k <= N; k++) for (let j = 0; j < 2; j++) { const a = fr[k - 1][j], b = fr[k][j]; if (b.y < lo + .03 && a.y < lo + .03) { sum += Math.abs(lat ? b.x - a.x : b.z - a.z) / (c.duration / N); sx += b.x - a.x; cnt++; } }
