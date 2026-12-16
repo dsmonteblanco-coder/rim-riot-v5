@@ -168,3 +168,11 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - dist/kit-look.mjs: jersey/shorts mesh topology -> neck/armhole loops (piping), shorts lengthened/baggier with waistband, hem stripe, side panels; chest wordmark; outlined block numbers; knit shading; one material per team+part (?kitlook=0 off).
 - Shots: dist/shot-timing.mjs shotScrub (clip only moves forward; after an early release catches up to the release frame at 3x; h.shot.hold keeps the ball in the hands until the clip's release frame). RELEASE = drawn hand ball position; rules launch the shot from it. Jumpers launched at 45-52 deg (shotAngle; floaters inside 3.2 m up to 60 deg for a 42 deg entry), FT 51 deg, backspin. Regulation rim RIM_R .2286 + 8 mm rod, ball .12 (physics, rules, rig, mesh). Net drag after a make; ball parked on the rod > .3 s rolls off. Dunk: p.hang .3 s + rimHang() hand IK to the front rim. Scene keeps the drawn ball continuous when the hands let go.
 - Tests: tests/arm-limits.test.mjs (5), tests/shot-physics.test.mjs (8). Tip-timing tests updated (lab/timed-game/pump-fake). QA: playNowQA.game(), qaBall().w, h.qa.{scrub,hold,ballGap,hang}. Harnesses: /workspace/rim-riot-notes/round18/ (motion18/ana18, shotcap/shotana, tipcap, kitcap, clipcap).
+
+
+## Stage 1 — Rokoko/Rohr basketball mocap + animation-driven ball (Dec 15, 2026)
+- Source: Anderson Rohr Free Mocap Pack 09 (iClone FBX, Mixamo bone names). Converted with tools/rohr_to_glb.py, cut with tools/slice_glb.mjs into dist/assets/v2/mocap/rk/ (27 segments, 30 fps).
+- Clip map: dribble R/L rk_drib_r/l; crossover rk_xo_rl/lr; behind back rk_btb_*; between legs rk_btl_*; jumper rk_jump(_l); three rk_three(_l); free throw rk_ft(_l); layup rk_lay(_l); dunk rk_dunk(_l); set defender rk_def; block rk_block; chest pass rk_pass(_l). ?rk=0 falls back to the old clips.
+- Release frames (RK_EV): lay 1.27, dunk .88, jump 1.12, three 1.55, ft 2.15.
+- Animation-driven ball: dist/ball-paths.mjs holds the dribble ball path baked from the clip palm (held under the palm at contact, ballistic bounce to the floor between). Test: tests/anim-ball.test.mjs. Measured held gap 1.2 cm.
+- Transitions into mocap shots/blocks from slides or rk_def fade over .4 s. Worst transition snap 21.1 deg (was 28.5).

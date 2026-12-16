@@ -10,6 +10,7 @@ import { armInit, alignHinge, limitArm, rateLimit, storePose } from './arm-limit
 import { prepJersey, prepShorts, kitMaterial, setKitColors } from './kit-look.mjs';
 import { shotScrub, RELEASE } from './shot-timing.mjs';
 import { COURT_MIRROR } from './ball-physics.mjs';
+import { BALL_PATHS } from './ball-paths.mjs';
 const KITLOOK = typeof location === 'undefined' || !/[?&]kitlook=0/.test(location.search);
 
 const HAIR = ['RR_Hair_fade','RR_Hair_short','RR_Hair_crop','RR_Hair_buzz','RR_Hair_twists','RR_Hair_afro','RR_Hair_cornrows','RR_Hair_dreads','RR_Hair_bun','RR_Hair_fadebase'];
@@ -33,6 +34,10 @@ export const hooperReady = (() => {
       const meta = await fetch('./assets/v2/mocap/manifest.json').then(r => r.json()).catch(() => ({}));
       for (const n of MIXCLIPS)
         await rl.loadAsync('./assets/v2/mocap/' + n + '.glb').then(y => (/[?&]mixbake=1/.test(location.search) ? applyMocap : nativeMocap)(g.scene, y, clips, { meta }, n)).catch(e => console.warn('mocap', n, e));
+    }
+    // Stage 1: Rohr / Rokoko basketball mocap (tools/rohr_to_glb.py + tools/slice_glb.mjs), Mixamo-standard rest, played natively. ?rk=0 = off.
+    if (!/[?&]rk=0/.test(location.search)) {
+      await Promise.all(RKCLIPS.map(n => rl.loadAsync('./assets/v2/mocap/rk/' + n + '.glb').then(y => nativeMocap(g.scene, y, clips, {}, n)).catch(e => console.warn('rk', n, e))));
     }
     // Round 7: keep only rotations (+ Hips.position) so the athletic bone proportions below are not overwritten.
     for (const c of Object.values(clips)) c.tracks = c.tracks.filter(t => t.name.endsWith('.quaternion') || t.name === 'mixamorigHips.position');
@@ -219,16 +224,26 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   let scrub = null;
   if (act && /jumper|pull-up|layup|dunk|free throw/.test(act.kind)) {
     const k = /dunk/.test(act.kind) ? 'dunk' : /layup/.test(act.kind) ? 'lay' : 'jump';
-    want = has('bb_' + k + L) ? 'bb_' + k + L : has('bb_' + k) ? 'bb_' + k : 'jump';
-    if (want !== 'jump') {
+    // Stage 1: Rohr mocap shots. Jumpers from 3-point range use the three-point take; free throws the FT take (knee dip).
+    const rk = k !== 'jump' ? 'rk_' + k : /free throw/.test(act.kind) ? 'rk_ft' : Math.hypot(p.x, p.z - ((p.z > COURT_MIRROR / 2) ? COURT_MIRROR + 5.25 : -5.25)) >= 6.75 ? 'rk_three' : 'rk_jump';
+    const rkN = has(rk + L) ? rk + L : has(rk) ? rk : null;
+    want = rkN || (has('bb_' + k + L) ? 'bb_' + k + L : has('bb_' + k) ? 'bb_' + k : 'jump');
+    if (rkN) scrub = shotScrub(h.shot ??= {}, act, RK_EV[rk], dt);
+    else if (want !== 'jump') {
       // sync the mocap to v5's shot: release moment of the clip lands on v5's release.
       const ev = k === 'dunk' ? { rel: .88, start: 0 } : k === 'lay' ? { rel: 1.23, start: .2 } : { rel: .70, start: 0 };
       scrub = shotScrub(h.shot ??= {}, act, ev, dt); // round 18: forward-only, ball leaves at the clip's release frame
     }
-  }
+  }  else if (p.jump > .08 && g.team !== team && has('rk_block')) { want = 'rk_block'; scrub = Math.min(h.actions.rk_block.getClip().duration, Math.max(0, p.vy != null ? .66 - p.vy / 9.81 : .3)); } // Stage 1: Rohr shot block; clip apex ~.66 s
   else if (p.jump > .08) want = 'jump';
+  else if (p.passPose && !act && has('rk_pass')) { want = p.hand < 0 && has('rk_pass_l') ? 'rk_pass_l' : 'rk_pass'; scrub = Math.min(h.actions[want].getClip().duration, p.passPose.age * (h.actions[want].getClip().duration / .46)); } // Stage 1: Rohr chest pass
   else if (p.cross > .02) {
-    const xo = p.hand < 0 ? 'bb_xo' : 'bb_xo_l'; // v5 flips p.hand when the crossover starts
+    // v5 flips p.hand when the crossover starts, so the hand it came from is -p.hand.
+    const from = p.hand < 0 ? 1 : -1, dir = from > 0 ? 'rl' : 'lr';
+    const kind = p.crossKind || p.move?.kind || 'cross';
+    // Stage 1: Rohr mocap per crossover variety (front crossover, behind the back, between the legs); hesi / spin / step-back use the front take.
+    const rk = kind === 'btb' ? 'rk_btb_' + dir : kind === 'btl' ? 'rk_btl_' + dir : 'rk_xo_' + dir;
+    const xo = has(rk) ? rk : p.hand < 0 ? 'bb_xo' : 'bb_xo_l';
     if (has(xo)) { want = xo; scrub = Math.max(0, Math.min(1, 1 - p.cross / (p.crossDur || CROSS_T))) * h.actions[xo].getClip().duration; }
     else want = p.hand < 0 ? 'dribble_l' : 'dribble';
   }
@@ -240,6 +255,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     // Round 10a: retreating straight back = backpedal (locomotion clip played in reverse), lateral = slide.
     h.back = vf0 < -.6 && -vf0 > Math.abs(vr0) * 1.2 ? 1 : h.back && vf0 < -.3 && -vf0 > Math.abs(vr0) * .8 ? 1 : 0;
     if (h.back) { want = speed > 2.6 ? 'run' : 'walk'; h.backV = -vf0; }
+    else if (speed < .45 && p.guard > .05 && has('rk_def')) { want = 'rk_def'; h.sliding = 0; } // Stage 1: Rohr defensive stance when set and not moving
     else {
     if (Math.abs(vr0) > .25) h.slideR = vr0 > 0;
     want = h.slideR && has('slide_r') ? 'slide_r' : 'slide_l';
@@ -249,8 +265,8 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   // Round 11: gait thresholds with hysteresis (no flicker between clips) and a jog band so walk never plays at 2x.
   else if (speed > (h.gait === 'sprint' ? 4.2 : 4.8)) want = 'sprint';
   else if (speed > (h.gait === 'run' || h.gait === 'sprint' ? 1.45 : 1.9)) want = 'run';
-  else if (speed > (h.gait === 'idle' ? .45 : .25)) want = onBall ? (p.hand < 0 && has('dribble_l') ? 'dribble_l' : 'dribble') : 'walk';
-  else if (onBall) want = p.hand < 0 && has('dribble_l') ? 'dribble_l' : 'dribble';
+  else if (speed > (h.gait === 'idle' ? .45 : .25)) want = onBall ? dribClip(has, p) : 'walk';
+  else if (onBall) want = dribClip(has, p);
   // Round 15: step-turns. Turning on the spot plays a short stepping cycle instead of a turret rotation.
   { const y = a.yaw ?? p.face; let dy = y - (h.pyaw ?? y); dy = Math.atan2(Math.sin(dy), Math.cos(dy)); h.pyaw = y;
     h.turn = (h.turn || 0) + ((dt > 0 ? dy / dt : 0) - (h.turn || 0)) * (1 - Math.exp(-10 * dt)); }
@@ -275,7 +291,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     else if (want === 'sprint' && ok('mx_sprint')) mo = 'mx_sprint';
   }
   const clipW = useUal ? UALMAP[want] : mo || want;
-  play(h, clipW, clipW.startsWith('bb_') && !clipW.startsWith('bb_xo') ? .3 : loco(want) && loco(h.gait) ? .3 : (want === 'idle' && loco(h.gait)) || (loco(want) && h.gait === 'idle') ? .34 : .2);
+  play(h, clipW, isMocapClip(clipW) && /slide|strafe|rk_def/.test(h.current?.getClip().name || '') ? .4 : isMocapClip(clipW) ? .26 : clipW.startsWith('bb_') && !clipW.startsWith('bb_xo') ? .3 : loco(want) && loco(h.gait) ? .3 : (want === 'idle' && loco(h.gait)) || (loco(want) && h.gait === 'idle') ? .34 : .2);
   h.gait = loco(want) || want === 'idle' ? want : 'other';
   const cur = h.current;
   if (cur) {
@@ -310,13 +326,13 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   }
   else if (!act && p.jump > .001 && p.jump < .14 && (p.vy || 0) > 0) bend = .42 * (1 - p.jump / .14); // round 15: push-off from a gathered crouch
   stance(h, bend, dt);
-  lean(h, a, p, g, dt, speed, sliding, !!act || p.jump > .05 || p.cross > .02 || h.current?.getClip().name.startsWith('bb_'));
+  lean(h, a, p, g, dt, speed, sliding, !!act || p.jump > .05 || p.cross > .02 || /^(bb_|rk_)/.test(h.current?.getClip().name || ''));
   life(h, a, p, g, i, dt, speed, want, act, ballAt);
   if (g.team === team) h.back = 0;
   const armMode = p.tipReach && p.jump > .05 ? 'contest' : !act && p.jump > .05 && g.team !== team ? 'contest' : !act && p.handUp && g.team !== team && p.jump <= .05 && !h.back ? 'handup' : act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
   if (QAON) h.qa = { act: act?.kind || '', want, armMode, onBall, cross: (p.cross || 0) > .02, jump: +(p.jump || 0).toFixed(2), handUp: !!p.handUp, guard: (p.guard || 0) > .05, def: g.team !== team, pass: g.pass ? (g.pass.from === i ? 'from' : g.pass.to === i ? 'to' : '') : '', mode: g.mode, tip: !!g.match?.tip };
   armsAndFeet(h, a, p, dt, armMode);
-  footLock(h, a, p, dt, !act && !(p.jump > .05) && !p.moveShot && !p.finishFlow && !(h.current?.getClip().name || '').startsWith('bb_'));
+  footLock(h, a, p, dt, !act && !(p.jump > .05) && !p.moveShot && !p.finishFlow && !/^(bb_|rk_)/.test(h.current?.getClip().name || ''));
   kneeLimit(h); // round 17: hinge limit, no hyperextended knees after blending/inertialization
   // Round 18: arm joint limits on every pose; then no bone turns faster than RATE_MAX from the last shown pose
   // (clip switches, layer on/off, IK release can't pop), limits again, then the ball-hand IK (itself limited).
@@ -510,7 +526,7 @@ function kneeLimit(h) {
 function stance(h, target, dt) {
   const s = h.st; if (!s || NOSTANCE) return;
   // landing absorb: quick dip (~80 ms) then ease back up over the rest of 0.32 s
-  if (h.landT > 0) { const u = 1 - h.landT / .32; target = Math.max(target, .5 * (u < .25 ? u / .25 : 1 - (u - .25) / .75) * (h.current?.getClip().name.startsWith('bb_') ? .6 : 1)); }
+  if (h.landT > 0) { const u = 1 - h.landT / .32; target = Math.max(target, .5 * (u < .25 ? u / .25 : 1 - (u - .25) / .75) * (/^(bb_|rk_)/.test(h.current?.getClip().name || '') ? .6 : 1)); }
   s.bend += (target - s.bend) * (1 - Math.exp(-(h.landT > 0 ? 40 : 9) * dt));
   s.hips.position.addScaledVector(s.down, -s.lift); // longer legs: raise the hips so the feet stay on the floor
   const a = s.bend; if (a < .004) return;
@@ -525,7 +541,7 @@ function stance(h, target, dt) {
 }
 function followThrough(h, act, want) {
   const s = h.st; if (!s) return;
-  if (!act || !/jumper|pull-up|free throw/.test(act.kind) || !want.startsWith('bb_')) { if (s.ft) s.ft.w = Math.max(0, s.ft.w - .12); if (!s.ft || s.ft.w <= 0) { s.ft = null; return; } }
+  if (!act || !/jumper|pull-up|free throw/.test(act.kind) || !/^(bb_|rk_)/.test(want)) { if (s.ft) s.ft.w = Math.max(0, s.ft.w - .12); if (!s.ft || s.ft.w <= 0) { s.ft = null; return; } }
   else {
     const since = act.released ? act.age - (act.releaseTime > 0 ? act.releaseTime : .5) : -1;
     if (since < .1) { if (s.ft && since < 0) s.ft = null; return; }
@@ -558,6 +574,11 @@ function applyInert(h, s, I, w) {
 const GPH = {}; // round 16: normalized time of the left foot's lift-off in each locomotion cycle (phase sync)
 const GAIT = { walk: 1.0, run: 3.0, sprint: 4.3, slide_l: 2.1, slide_r: 2.1, ual_walk: 1.0, ual_jog: 3.0, ual_sprint: 4.3, mx_jog: 2.7, mx_run: 3.6, mx_sprint: 5.5, mx_strafe_l: 1.4, mx_strafe_r: 1.4 };
 const MIXCLIPS = ['mx_jog', 'mx_run', 'mx_sprint', 'mx_strafe_l', 'mx_strafe_r'];
+// release frame (clip seconds) of each Rohr shot segment, measured from the shooting-hand peak
+const isMocapClip = n => /^bb_/.test(n || '') && !/^bb_xo/.test(n || '') || /^rk_/.test(n || '') && !/^rk_(drib|def)/.test(n || '');
+const dribClip = (has, p) => p.hand < 0 ? (has('rk_drib_l') ? 'rk_drib_l' : 'dribble_l') : (has('rk_drib_r') ? 'rk_drib_r' : 'dribble');
+const RK_EV = { rk_lay: { rel: 1.27, start: 0 }, rk_dunk: { rel: .88, start: 0 }, rk_jump: { rel: 1.12, start: 0 }, rk_three: { rel: 1.55, start: 0 }, rk_ft: { rel: 2.15, start: 0 } };
+const RKCLIPS = ['rk_drib_r', 'rk_drib_l', 'rk_xo_rl', 'rk_xo_lr', 'rk_xo2_lr', 'rk_xo2_rl', 'rk_btb_lr', 'rk_btb_rl', 'rk_btl_lr', 'rk_btl_rl', 'rk_def', 'rk_block', 'rk_block_l', 'rk_block2', 'rk_pass', 'rk_pass_l', 'rk_btbpass', 'rk_lay', 'rk_lay_l', 'rk_dunk', 'rk_dunk_l', 'rk_jump', 'rk_jump_l', 'rk_three', 'rk_three_l', 'rk_ft', 'rk_ft_l'];
 const MIXBAD = new Set((typeof location !== 'undefined' && (location.search.match(/[?&]mixoff=([\w,]+)/) || [])[1] || '').split(',').filter(Boolean)); // QA / fallback switch
 const GDIR = {}; // round 16: travel sign along the model's local x for lateral cycles (+1 = moves to +x)
 const UALMAP = { walk: 'ual_walk', run: 'ual_jog', sprint: 'ual_sprint' };
@@ -806,7 +827,7 @@ function ballContact(h, a, p, g, i, team, act, ballAt, dt) {
   const rx = a.root.position.x, ry = a.root.position.y, rz = a.root.position.z;
   const side = (ball.x - rx) * lx + (ball.z - rz) * lz, front = (ball.x - rx) * fx + (ball.z - rz) * fz;
   const clipName = h.current?.getClip().name || '';
-  const holdShot = act && clipName.startsWith('bb_') && (!act.released || (h.shot?.hold && /jumper|pull-up|layup|dunk|free throw/.test(act.kind)));
+  const holdShot = act && /^(bb_|rk_)/.test(clipName) && (!act.released || (h.shot?.hold && /jumper|pull-up|layup|dunk|free throw/.test(act.kind)));
   if ((holder === i || (act?.released && h.shot?.hold)) && holdShot && clipName !== 'bb_xo' && clipName !== 'bb_xo_l') {
     // shot / layup / dunk: ball sits on the hands until release.
     // Round 18: blended (not switched) between the two-hand cradle and the higher shooting hand, so the ball never
@@ -819,6 +840,21 @@ function ballContact(h, a, p, g, i, team, act, ballAt, dt) {
       return two.lerp(hi, ss(.24, .4, pL.distanceTo(pR)));
     };
     a.ballOverride = place(); a.ballFix = () => a.ballOverride.copy(place());
+    return;
+  }
+  const bp = BALL_PATHS[clipName];
+  if (holder === i && !act && bp && !(p.cross > .001) && !p.move && h.current) {
+    // Stage 1: animation-driven dribble. Held frames: ball under the clip's palm. Free frames: the baked bounce path, in the model frame.
+    let t = h.current.time; const n = bp.h.length; if (bp.loop) t = ((t % (n * bp.dt)) + n * bp.dt) % (n * bp.dt);
+    const f = t / bp.dt, k = Math.floor(f) % n, k2 = bp.loop ? (k + 1) % n : Math.min(n - 1, k + 1), u = f - Math.floor(f), P = bp.p;
+    const loc = new T.Vector3(P[k*3]*(1-u)+P[k2*3]*u, P[k*3+1]*(1-u)+P[k2*3+1]*u, P[k*3+2]*(1-u)+P[k2*3+2]*u);
+    h.model.localToWorld(loc);
+    const S = clipName.endsWith('_l') ? A.sides[0] : A.sides[1];
+    for (const O of A.sides) O.ikw = 0;
+    const palmNow = () => S.hd.getWorldPosition(new T.Vector3()).add(palmOffset(S)).add(new T.Vector3(0, -(BR + .012), 0));
+    if (bp.h[k] === '1') loc.copy(palmNow()); else if (bp.h[k2] === '1') loc.lerp(palmNow(), u); // held until the release sample
+    a.ballOverride = loc;
+    a.ballFix = () => { if (bp.h[k] === '1' && bp.h[k2] === '1') a.ballOverride.copy(palmNow()); };
     return;
   }
   const pole = sg => new T.Vector3(.75 * sg * lx - .3 * fx, -.6, .75 * sg * lz - .3 * fz).normalize();

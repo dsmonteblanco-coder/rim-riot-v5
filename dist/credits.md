@@ -9,7 +9,8 @@ proportions, uniforms and grounded game rig.
 Retargeted basketball capture data is based on Anderson Rohr's
 [Free Mocap Pack 09: Basketball](https://andersonrohr.gumroad.com/l/mocap_pack9).
 This game incorporates joint samples retimed to its gameplay; the original
-mocap source pack is not redistributed. The shooting, layup and dunk arm and
+mocap source pack is not redistributed.
+License (pack page): free to use in personal and commercial projects; attribution not required; the pack may not be redistributed or resold as a standalone product. The shooting, layup and dunk arm and
 body motion are game-specific blends; aiming, ball contact, and feet are
 procedurally corrected. In Capture Sync, the existing recorded shooting, layup
 and dunk takes are mirrored for the finishing hand and aligned to Mercer’s
