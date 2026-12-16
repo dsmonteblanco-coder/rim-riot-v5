@@ -906,7 +906,11 @@ function ballContact(h, a, p, g, i, team, act, ballAt, dt) {
       const pL = A.sides[0].mid.getWorldPosition(new T.Vector3()), pR = A.sides[1].mid.getWorldPosition(new T.Vector3());
       const two = pL.clone().add(pR).multiplyScalar(.5).add(new T.Vector3(fx, .6, fz).multiplyScalar(.07));
       const one = S => { const m = S === A.sides[0] ? pL : pR; return m.clone().add(m.clone().sub(S.el.getWorldPosition(new T.Vector3())).normalize().multiplyScalar(BR * .85)); };
-      const wl = ss(-.07, .07, pL.y - pR.y), hi = one(A.sides[0]).multiplyScalar(wl).add(one(A.sides[1]).multiplyScalar(1 - wl));
+      // Round 21: a sticky shooting hand (the clip's side; the other hand only when clearly higher). The old height
+      // blend parked the ball halfway between two separated hands (0.3-0.5 m off) in the dunk/layup swing.
+      const dom = /_l$/.test(clipName) ? 1 : 0, dy = pL.y - pR.y; if (h.cradleClip !== clipName) { h.cradle = dom; h.cradleClip = clipName; }
+      if (h.cradle === dom ? (dom ? -dy : dy) > .18 : (dom ? dy : -dy) > .05) h.cradle = 1 - h.cradle;
+      const wl = h.cradle, hi = one(A.sides[0]).multiplyScalar(wl).add(one(A.sides[1]).multiplyScalar(1 - wl));
       return two.lerp(hi, ss(.24, .4, pL.distanceTo(pR)));
     };
     a.ballOverride = place(); a.ballFix = () => a.ballOverride.copy(place());
