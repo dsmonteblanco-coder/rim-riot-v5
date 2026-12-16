@@ -207,3 +207,4 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - Scoring audit: 96/96 increments explained by make events; FT credit guarded by shot.scored.
 - Open: shot posture/timing vs reference, defender separation.
 - Spacing: defenders steer out of teammates personal space (1.55 m) and keep ~1 m cushion off a slow handler; off-ball defender spots slide apart (spreadDest 1.75 m); contact solver resolves deep overlaps in one tick (handler-defender overlap pairs 38 -> 9 per 3 sim games).
+- Skating: GAIT ground speeds re-measured from the clips (jog 2.7->1.68, sprint 5.5->3.91, strafe 1.4->1.92, walk 1.0->1.64); slide clip chosen by measured travel sign (GDIR); diagonal slides sweep at full speed. Planted-foot slide in emulation: jog p50 2.0 -> 0 m/s.

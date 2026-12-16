@@ -301,7 +301,9 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     if (h.back) { want = speed > 2.6 ? 'run' : 'walk'; h.backV = -vf0; }
     else if (speed < .45 && p.guard > .05 && has('rk_def')) { want = 'rk_def'; h.sliding = 0; } // Stage 1: Rohr defensive stance when set and not moving
     else {
-    if (Math.abs(vr0) > .25) h.slideR = vr0 > 0;
+    // Round 21: pick the slide whose cycle really travels our way (GDIR, measured at load: slide_r travels model -x),
+    // the old vr0 > 0 rule played it backwards, so the feet swept with the body (2x skating).
+    if (Math.abs(vr0) > .25) h.slideR = (vr0 > 0) === ((GDIR.slide_r ?? -1) > 0);
     want = h.slideR && has('slide_r') ? 'slide_r' : 'slide_l';
     h.sliding = 1; h.slideV = Math.abs(vr0);
     }
@@ -353,7 +355,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     if (h.back && (want === 'run' || want === 'walk')) cur.timeScale = -cl(h.backV / v0 * 1.15, .25, 2.2);
     else if (h.stepTurn) cur.timeScale = cl(Math.abs(h.turn) * .4, .6, 1.3);
     else if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = cl(speed / v0 * (h.var?.cad ?? 1), .22, 1.8); // round 21: slow walks no longer skate (min .4 -> .22) // round 17: v0 of a mixamo clip = its own foot speed (in-place takes) // round 11: wider match range = less foot skate
-    else cur.timeScale = sliding ? cl(h.slideV / v0, .35, 2.2) : 1;
+    else cur.timeScale = sliding ? cl(Math.max(h.slideV, speed * .85) / v0, .35, 2.2) : 1; // round 21: diagonal slides sweep at the full ground speed
   }
   // three's mixer skips writing a bone whose track value did not change, so undo last frame's layers first
   // Round 16: restore the clean clip pose (s.lc, before inertialization) — the mixer skips bones whose value it
@@ -625,7 +627,8 @@ function applyInert(h, s, I, w) {
   s.hips.position.addScaledVector(I.hp, w);
 }
 const GPH = {}; // round 16: normalized time of the left foot's lift-off in each locomotion cycle (phase sync)
-const GAIT = { walk: 1.0, run: 3.0, sprint: 4.3, slide_l: 2.1, slide_r: 2.1, ual_walk: 1.0, ual_jog: 3.0, ual_sprint: 4.3, mx_jog: 2.7, mx_run: 3.6, mx_sprint: 5.5, mx_strafe_l: 1.4, mx_strafe_r: 1.4 };
+// Round 21: ground speeds measured from each clip's stance foot (round20/clipspeed.mjs); the old guesses made jog/sprint skate.
+const GAIT = { walk: 1.64, run: 3.13, sprint: 3.59, slide_l: 2.0, slide_r: 2.0, ual_walk: 1.0, ual_jog: 3.0, ual_sprint: 4.3, mx_jog: 1.68, mx_run: 2.98, mx_sprint: 3.91, mx_strafe_l: 1.92, mx_strafe_r: 1.92 };
 const MIXCLIPS = ['mx_jog', 'mx_run', 'mx_sprint', 'mx_strafe_l', 'mx_strafe_r'];
 // release frame (clip seconds) of each Rohr shot segment, measured from the shooting-hand peak
 const isMocapClip = n => /^bb_/.test(n || '') && !/^bb_xo/.test(n || '') || /^rk_/.test(n || '') && !/^rk_(drib|def)/.test(n || '');
