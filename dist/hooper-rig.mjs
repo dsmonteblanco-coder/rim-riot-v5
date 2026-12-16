@@ -388,7 +388,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   if (QAON) h.qa = { act: act?.kind || '', want, armMode, onBall, cross: (p.cross || 0) > .02, jump: +(p.jump || 0).toFixed(2), handUp: !!p.handUp, guard: (p.guard || 0) > .05, def: g.team !== team, pass: g.pass ? (g.pass.from === i ? 'from' : g.pass.to === i ? 'to' : '') : '', mode: g.mode, tip: !!g.match?.tip };
   armsAndFeet(h, a, p, dt, armMode);
   if (p.tipReach && typeof ballAt === 'function' && h.st?.armRig) tipContact(h, a, p, g, ballAt, dt); // round 19: reaching hand meets the toss
-  footLock(h, a, p, dt, !act && !(p.jump > .05) && !p.moveShot && !p.finishFlow && !/^(bb_|rk_)/.test(h.current?.getClip().name || ''));
+  footLock(h, a, p, dt, !act && !(p.jump > .05) && !p.moveShot && !p.finishFlow && !/^(bb_|rk_(?!drib))/.test(h.current?.getClip().name || '')); // round 21: the standing dribble locks feet too
   kneeLimit(h); // round 17: hinge limit, no hyperextended knees after blending/inertialization
   // Round 18: arm joint limits on every pose; then no bone turns faster than RATE_MAX from the last shown pose
   // (clip switches, layer on/off, IK release can't pop), limits again, then the ball-hand IK (itself limited).
@@ -850,9 +850,9 @@ function footLock(h, a, p, dt, on) {
     const pos = l.ft.b.getWorldPosition(new T.Vector3()), hgt = pos.y - ry;
     f.min = Math.min(f.min + dt * .03, hgt);
     const sp = f.prev ? Math.hypot(pos.x - f.prev.x, pos.z - f.prev.z) / dt : 0; f.prev = { x: pos.x, z: pos.z };
-    const contact = on && hgt < f.min + .03 && sp < 1.4;
+    const contact = on && hgt < f.min + .03 && sp < 3.6; // round 21: lock skating feet too (was < 1.4 m/s)
     if (contact && !f.lock) f.lock = { x: pos.x, z: pos.z };
-    if (f.lock) { const dx = pos.x - f.lock.x, dz = pos.z - f.lock.z; if (!contact || dx * dx + dz * dz > .07) f.lock = null; }
+    if (f.lock) { const dx = pos.x - f.lock.x, dz = pos.z - f.lock.z; if (!contact || dx * dx + dz * dz > .12) f.lock = null; }
     if (f.lock) f.goal = { x: f.lock.x, z: f.lock.z };
     f.w += ((f.lock ? 1 : 0) - f.w) * (1 - Math.exp(-(f.lock ? 35 : 16) * dt));
     if (f.w < .02 || !f.goal) continue;

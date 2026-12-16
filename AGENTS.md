@@ -210,3 +210,4 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - Skating: GAIT ground speeds re-measured from the clips (jog 2.7->1.68, sprint 5.5->3.91, strafe 1.4->1.92, walk 1.0->1.64); slide clip chosen by measured travel sign (GDIR); diagonal slides sweep at full speed. Planted-foot slide in emulation: jog p50 2.0 -> 0 m/s.
 - Dribble tempo: rk_drib plays at 1.45x (0.62 s per bounce, NBA ~0.55-0.65 s). QA: soak 4 games x 4 quarters issues 0; 90 s iPhone-emulation run no console errors.
 - Shot ball contact: sticky shooting hand in the cradle (clip side; the other only when >18 cm higher). Gap during jumper/layup/dunk hold max .31/.25/.50 m -> .026/.004/0 m.
+- Foot lock: locks feet up to 3.6 m/s foot speed (was 1.4), keeps the lock for 0.35 m, and covers the standing dribble. Planted-foot slip p50: walk 2.1 -> .05, strafe 2.5 -> .07, run 2.0 -> .17, dribble .6 -> 0 m/s.
