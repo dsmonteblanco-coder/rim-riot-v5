@@ -1086,7 +1086,7 @@ function rebound(g,dt,input){
   const v={x:b.vx,y:b.vy,z:b.vz};
   if(g.match){
    const team=actualTeam(best.i), same=team===actualTeam(b.shooter);
-   possession(g,team,best.i,same?(b.resetClock?14:g.clock):24,b,null,v,recovery);
+   possession(g,team,best.i,same?(b.resetClock?Math.max(14,g.clock):g.clock):24,b,null,v,recovery);
    g.events.push(same?'offensive rebound':'defensive rebound');
    say(g,same?'SECOND CHANCE':team?'FORGE REBOUND':'VOLT REBOUND',team?'Sprint back. Forge is pushing the other way.':'Push upcourt with the ball.','good');
    return;

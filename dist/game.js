@@ -17,7 +17,7 @@ import {newGame,ROSTER,STEP,clamp,tick,ballAt,say,shootingDown,shootingUp,cancel
 const $=id=>document.getElementById(id);
 const court=$('court'),menu=$('overlay'),main=$('primary'),restart=$('restart'),control=$('actions'),stick=$('stick'),shot=$('shot'),sprint=$('sprint');
 const keys=new Set(),label=shot.querySelector('b'),hint=shot.querySelector('small');
-let heldShot=null,showPose='stance',previousBody=false;
+let heldShot=null,showPose='stance',previousBody=false,lastRun=[null,false];
 let slow=false,courtTap=null,previous=null,lastFire=0,audioPlayed=0;
 const MOVE_LABEL={cross:'CROSSOVER',btl:'BETWEEN THE LEGS',btb:'BEHIND THE BACK',hesi:'HESITATION',spin:'SPIN MOVE',stepback:'STEP-BACK'};
 const QASLOW=+((typeof location!=="undefined"&&location.search.match(/[?&]qaslow=([0-9.]+)/))||[0,1])[1]||1; // QA only: slow time for capture strips
@@ -39,7 +39,7 @@ function menuState(kind){
  }}
  $('training').hidden=continuing||kind==='over';
  for(const id of ['defenseRep','contactRep','possessionReplay','coverage','miss','watchChain','watchDrive','tryDrive','watchLegacy','lengthRow'])$(id).hidden=continuing;
- restart.hidden=kind!=='pause'&&!(kind==='over'&&g.period);
+ restart.hidden=kind!=='pause'&&kind!=='over';
  restart.textContent='MENU';
  if(kind==='pause'){title('PAUSED','Resume or start another possession.');main.textContent='RESUME';}
  else if(kind==='period'){
@@ -54,6 +54,7 @@ function menuState(kind){
  update();
 }
 function start(drill=null,defense=false){
+ lastRun=[drill,defense];
  view?.setShowcase(false);
  slow=false;$('slowMo').setAttribute('aria-pressed','false');
  clear();lastFire=0;audioPlayed=0;armFireAudio();g=newGame(coverage,drill?/[?&]qamiss=1/.test(location.search):$('forceMiss').checked,drill&&drill!=='manual'?()=>.45:Math.random);if(defense)startDefense(g);else if(drill==='possession')beginPossessionReplay(g);else if(drill==='contact')beginContactRep(g);else if(!drill)startMatch(g,{seconds:Number($('gameLength').value)});if(drill==='chain'){beginChain(g);say(g,'ONE CONTINUOUS DRIVE','Watch the hand change, gather, finish and first recovery step.');}else if(drill&&!['contact','possession'].includes(drill)){beginDrill(g,drill==='manual',drill==='legacy');say(g,drill==='manual'?'YOUR REP':drill==='legacy'?'PREVIOUS STOP':'MOVING PULL-UP',drill==='manual'?'Hold Shoot while driving to gather through the stop.':drill==='legacy'?'Brake first, then gather.':'Gather while the feet are still planting.');}view.reset();carry=0;previous=null;state='play';lastCall=0;menu.hidden=true;update();
@@ -65,7 +66,7 @@ main.addEventListener('click',()=>{
   if(!resumePeriod(g))return;
   state='play';last=0;carry=0;previous=null;view.reset();menu.hidden=true;update();return;
  }
- start(state==='over'&&g.rehearsal?'possession':null);
+ start(state==='over'&&g.rehearsal?'possession':state==='over'&&!g.period?lastRun[0]:null,state==='over'&&!g.period&&lastRun[1]);
 });
 $('defenseRep').addEventListener('click',()=>start(null,true));
 $('contactRep').addEventListener('click',()=>start('contact'));
@@ -154,7 +155,7 @@ const cap=(node,pointer)=>{try{node.setPointerCapture(pointer);}catch{}};
 {let lastEnd=0;
  const stop=e=>{if(e.cancelable)e.preventDefault();};
  for(const ev of ['gesturestart','gesturechange','gestureend','dblclick'])document.addEventListener(ev,stop,{passive:false});
- document.addEventListener('touchend',e=>{const now=performance.now();if(now-lastEnd<380&&!e.target.closest?.('select,input,.ts-grid'))stop(e);lastEnd=now;},{passive:false});
+ document.addEventListener('touchend',e=>{const now=performance.now();if(now-lastEnd<380&&!e.target.closest?.('select,input,button,.ts-grid'))stop(e);lastEnd=now;},{passive:false});
  document.addEventListener('touchmove',e=>{if(e.touches.length>1)stop(e);},{passive:false});}
 function beginHeldShot(source){
  const before=g.charge;
