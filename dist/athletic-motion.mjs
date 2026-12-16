@@ -47,9 +47,14 @@ export function athleticSteer(p,tx,tz,dt,aim,cover=false){
  const alignment=watch===null?1:Math.cos(wrap(travel-watch));
  p.gait=gaitIntent(now,alignment,cover&&watch!==null,p.gait);
  if(!cover&&watch!==null&&now<1.16)p.gait='stance';
- const face=p.gait==='run'&&now>.23?travel:watch??(now>.29?travel:p.face);
- const turnSpeed=p.gait==='run'?lerp(9,6.8,unit(now/5)):12.8;
- p.face+=bound(wrap(face-p.face)*(1-Math.exp(-turnSpeed*dt)),-8.6*dt,8.6*dt);
+ let face=p.gait==='run'&&now>.23?travel:watch??(now>.29?travel:p.face);
+ // Round 20a: no spin on a reversal. A direction change over ~120 deg first holds the hips (backpedal / retreat
+ // for ~0.4 s, as a pro plants and pushes back), then opens up at a capped rate. Shortest angle via wrap().
+ const off=Math.abs(wrap((want>.4?Math.atan2(tx,tz):face)-p.face)); // the stick's direction, not the braking velocity
+ if(p.ctl&&off>2.1&&now>.25)p.revT=(p.revT||0)+dt;else if(off<1.2)p.revT=0;
+ if(p.revT>0&&p.revT<.42)face=p.face;
+ const turnSpeed=p.gait==='run'?lerp(9,6.8,unit(now/5)):12.8,cap=(p.revT>0?5.2:8.6)*dt;
+ p.face+=bound(wrap(face-p.face)*(1-Math.exp(-turnSpeed*dt)),-cap,cap);
 }
 export function poseStyle(gait,speed,load=0){
  const guard=gait==='slide'||gait==='back'||gait==='close'||gait==='stance';

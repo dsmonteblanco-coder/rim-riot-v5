@@ -195,3 +195,7 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - Passes 11 m/s with range-scaled loft (.24-.85 m); "PASS IN FLIGHT" only while the ball is in the air; bigger net swish.
 - Scoring audited with a sim harness (107/107 makes credited to the right hoop/team): rules were correct; the wrong-team reports match the backwards-facing clips. tests/round19.test.mjs.
 
+
+## Round 20a (Dec 16, 2026)
+- No spin on reversals (user-controlled player): athleticSteer holds the hips ~0.42 s when the stick turns >120 deg (backpedal/retreat dribble, reversed locomotion for offense too), then turns at <=5.2 rad/s; visual yaw spring cap 7.5 rad/s. Test tests/round20-turn.test.mjs.
+- Open: defender separation/cushion, rk_drib hand lifts to ~1.6 m between bounces (clip), accel/latency tuning.

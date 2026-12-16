@@ -13,7 +13,7 @@ import { COURT_MIRROR } from './ball-physics.mjs';
 import { BALL_PATHS } from './ball-paths.mjs';
 import { RK_YAW, faceForward } from './rk-facing.mjs';
 // Round 19: asset version so phones never mix a cached rig / clip from an older build with new code.
-export const AV = '?v=r19';
+export const AV = '?v=r20';
 const KITLOOK = typeof location === 'undefined' || !/[?&]kitlook=0/.test(location.search);
 
 const HAIR = ['RR_Hair_fade','RR_Hair_short','RR_Hair_crop','RR_Hair_buzz','RR_Hair_twists','RR_Hair_afro','RR_Hair_cornrows','RR_Hair_dreads','RR_Hair_bun','RR_Hair_fadebase'];
@@ -248,7 +248,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     // Round 8: body turns at a human rate (~0.07 s time constant, max 12 rad/s) instead of snapping at 37/s.
     // Round 18: critically damped yaw (spring w = 18/s, max 10 rad/s): turns ease in and out, no one-frame snap
     if (teleport || SNAPYAW) { a.yaw = teleport ? p.face : y0 + cl(dy * (1 - Math.exp(-14 * dt)), -12 * dt, 12 * dt); a.yawV = 0; }
-    else { const w = 18, hdt = Math.min(dt, .05); a.yawV = cl((a.yawV || 0) + (w * w * dy - 2 * w * (a.yawV || 0)) * hdt, -10, 10); a.yaw = y0 + a.yawV * hdt; }
+    else { const w = 18, hdt = Math.min(dt, .05); a.yawV = cl((a.yawV || 0) + (w * w * dy - 2 * w * (a.yawV || 0)) * hdt, -7.5, 7.5); a.yaw = y0 + a.yawV * hdt; }
     a.root.position.set(a.drawX, p.jump, a.drawZ); a.root.rotation.y = a.yaw;
     if (a.shadow) { a.shadow.position.set(a.drawX, .012, a.drawZ); a.shadow.material.opacity = 1 / (1 + 1.5 * p.jump); }
   }
@@ -311,6 +311,15 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   else if (speed > (h.gait === 'run' || h.gait === 'sprint' ? 1.45 : 1.9)) want = 'run';
   else if (speed > (h.gait === 'idle' ? .45 : .25)) want = onBall && speed < (h.gait === 'walk' ? .55 : .75) ? dribClip(has, p) : 'walk'; // round 19: a moving dribbler walks (the Rohr dribble is a standing take: legs slid)
   else if (onBall) want = dribClip(has, p);
+  // Round 20a: offense retreats too. Moving against the hips (a reversal held by the sim) = backpedal / retreat dribble
+  // (reversed locomotion) instead of the body spinning round.
+  if (g.team === team) {
+    if (!act && (want === 'run' || want === 'walk')) {
+      const sy0 = Math.sin(a.yaw ?? p.face), cy0 = Math.cos(a.yaw ?? p.face), vr0 = (p.vx || 0) * cy0 - (p.vz || 0) * sy0, vf0 = (p.vx || 0) * sy0 + (p.vz || 0) * cy0;
+      h.back = vf0 < -.5 && -vf0 > Math.abs(vr0) * 1.1 ? 1 : h.back && vf0 < -.25 && -vf0 > Math.abs(vr0) * .8 ? 1 : 0;
+      if (h.back) { want = speed > 2.6 ? 'run' : 'walk'; h.backV = -vf0; }
+    } else h.back = 0;
+  }
   // Round 15: step-turns. Turning on the spot plays a short stepping cycle instead of a turret rotation.
   { const y = a.yaw ?? p.face; let dy = y - (h.pyaw ?? y); dy = Math.atan2(Math.sin(dy), Math.cos(dy)); h.pyaw = y;
     h.turn = (h.turn || 0) + ((dt > 0 ? dy / dt : 0) - (h.turn || 0)) * (1 - Math.exp(-10 * dt)); }
@@ -329,7 +338,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   // reversed native run/walk (no Mixamo backpedal take). A clip listed in MIXBAD falls back to the native gait.
   let mo = null;
   const ok = n => has(n) && !MIXBAD.has(n);
-  if (!useUal && !h.stepTurn && !(h.back && g.team !== team)) {
+  if (!useUal && !h.stepTurn && !h.back) {
     if ((want === 'slide_r' || want === 'slide_l') && ok('mx_strafe_l') && ok('mx_strafe_r')) { const r = GDIR.mx_strafe_r === (GDIR.slide_r ?? -1) ? 'mx_strafe_r' : 'mx_strafe_l'; mo = want === 'slide_r' ? r : (r === 'mx_strafe_r' ? 'mx_strafe_l' : 'mx_strafe_r'); }
     else if (want === 'run' && ok('mx_jog')) { h.mxFast = ok('mx_run') && speed > (h.mxFast ? 3.2 : 3.6); mo = h.mxFast ? 'mx_run' : 'mx_jog'; }
     else if (want === 'sprint' && ok('mx_sprint')) mo = 'mx_sprint';
@@ -341,7 +350,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   if (cur) {
     // Round 8: playback = ground speed / the clip's own foot speed (measured at load), so planted feet don't skate.
     const v0 = GAIT[clipW] ?? GAIT[want];
-    if (h.back && g.team !== team && (want === 'run' || want === 'walk')) cur.timeScale = -cl(h.backV / v0 * 1.15, .45, 2.2);
+    if (h.back && (want === 'run' || want === 'walk')) cur.timeScale = -cl(h.backV / v0 * 1.15, .45, 2.2);
     else if (h.stepTurn) cur.timeScale = cl(Math.abs(h.turn) * .4, .6, 1.3);
     else if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = cl(speed / v0 * (h.var?.cad ?? 1), .4, 1.8); // round 17: v0 of a mixamo clip = its own foot speed (in-place takes) // round 11: wider match range = less foot skate
     else cur.timeScale = sliding ? cl(h.slideV / v0, .35, 2.2) : 1;
@@ -372,7 +381,6 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   stance(h, bend, dt);
   lean(h, a, p, g, dt, speed, sliding, !!act || p.jump > .05 || p.cross > .02 || /^(bb_|rk_)/.test(h.current?.getClip().name || ''));
   life(h, a, p, g, i, dt, speed, want, act, ballAt);
-  if (g.team === team) h.back = 0;
   const armMode = p.tipReach ? 'tip' : !act && p.jump > .05 && g.team !== team ? 'contest' : !act && p.handUp && g.team !== team && p.jump <= .05 && !h.back ? 'handup' : act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
   if (QAON) h.qa = { act: act?.kind || '', want, armMode, onBall, cross: (p.cross || 0) > .02, jump: +(p.jump || 0).toFixed(2), handUp: !!p.handUp, guard: (p.guard || 0) > .05, def: g.team !== team, pass: g.pass ? (g.pass.from === i ? 'from' : g.pass.to === i ? 'to' : '') : '', mode: g.mode, tip: !!g.match?.tip };
   armsAndFeet(h, a, p, dt, armMode);
