@@ -50,7 +50,7 @@ export function solvePlayerContacts(players,dt,far,on=-1){
    if(overlap<-.015||overlap<0&&close<.3)continue;
    const ma=mass(a),mb=mass(b),aw=mb/(ma+mb),bw=1-aw;
    if(overlap>.011){
-    const correct=Math.min(.033,(overlap-.011)*.38)*(pass===0?1:.68);
+    const deep=overlap>.07,correct=Math.min(deep?.09:.033,(overlap-.011)*(deep?.75:.38))*(pass===0?1:.68); // round 21: deep overlaps resolve within a tick
     const ax=a.x,az=a.z,bx=b.x,bz=b.z;
     a.x-=nx*correct*aw;a.z-=nz*correct*aw;b.x+=nx*correct*bw;b.z+=nz*correct*bw;
     court(a,far);court(b,far);

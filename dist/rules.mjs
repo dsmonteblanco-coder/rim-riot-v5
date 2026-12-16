@@ -781,12 +781,43 @@ export function ballAt(g){
  const b=footBall(g,p);
  return p.controlCatch&&!g.charge?controlBall(p,p.controlCatch,b):b;
 }
+// Round 21: spacing. CPU players steer away from anyone inside their personal space (teammates ~1.5 m, opponents
+// ~.75 m, an on-ball defender keeps ~1 m cushion off the handler, as NBA on-ball D plays about an arm's length off).
+// Screens, passes in flight to the mover and shots in the air keep their contact.
+let SPACE=null;
+// Round 21: off-ball defenders' spots never stack on a teammate (the free-throw-line bunching): a spot inside
+// 1.75 m of another defender slides out along the gap. On-ball D keeps its spot.
+function spreadDest(g,i,dest,from){
+ let x=dest.x,z=dest.z;
+ for(let it=0;it<2;it++)for(let j=from;j<from+5;j++){if(j===i)continue;const q=g.players[j],dx=x-q.x,dz=z-q.z,d=Math.hypot(dx,dz);
+  if(d<1.75){const k=d>.01?(1.75-d)/d:0;x+=k?dx*k:(i<j?-1.75:1.75);z+=dz*k;}}
+ return x===dest.x&&z===dest.z?dest:{...dest,x,z};
+}
+const mateDef=(g,i)=>(i<5)!==(g.team===0);
+function spacing(p,tx,tz,max){
+ const g=SPACE;if(!g||p.ctl)return [tx,tz];const P=g.players,i=P.indexOf(p);if(i<0)return [tx,tz];
+ if(!mateDef(g,i)||g.inbound)return [tx,tz]; // defenders only
+ let ax=0,az=0;const team=i<5,hold=g.screen?.stage==='hold';const H=P[g.handler];
+ for(let j=0;j<P.length;j++){if(j===i)continue;const q=P[j];
+  if(hold&&(i===1||j===1))continue;
+  const mate=(j<5)===team,onBall=!mate&&j===g.handler;
+  if(mate&&H&&!team===(g.handler<5)&&(Math.hypot(p.x-H.x,p.z-H.z)<1.3||Math.hypot(q.x-H.x,q.z-H.z)<1.3))continue; // two defenders walling the ball may stand close
+  if(!mate&&g.flight&&!onBall)continue;
+  if(onBall&&(Math.hypot(q.vx,q.vz)>1.8||Math.hypot(p.x-q.x,p.z-q.z)<.7))continue; // a driving handler: body contact decides, no backing off
+  const R=mate?(i===g.handler||j===g.handler?1.15:1.55):onBall&&!g.flight?1.0:.75;
+  const dx=p.x-q.x,dz=p.z-q.z,d=Math.hypot(dx,dz);if(d>=R)continue;
+  const w=(R-d)/R,k=d>.001?1/d:0;ax+=dx*k*w;az+=dz*k*w;}
+ if(!ax&&!az)return [tx,tz];
+ const s=max*(i===g.handler?.45:mateDef(g,i)?1.3:.95);let x=tx+ax*s,z=tz+az*s;const m=Math.hypot(x,z),lim=Math.max(max,Math.hypot(tx,tz));
+ if(m>lim){x*=lim/m;z*=lim/m;}return [x,z];
+}
 function steer(p,x,z,dt,max=4.0,turnAim=null,amount=1,cover=false,opponents=null,responsive=false){
  if(p.prof)max*=p.prof.top;
  if(p.move||p.stumble>0){const q=moveSteer(p,x,z,max);if(q[0]!==x||q[1]!==z)amount=1;x=q[0];z=q[1];max=q[2];if(p.move&&p.move.kind!=='hesi'&&p.move.kind!=='cross')turnAim=null;}
  const amp=Math.min(1,Math.hypot(x,z))*amount, norm=Math.hypot(x,z)||1;
  const blend=1-Math.exp(-(amp>.045?10:17)*dt);
- const [tx,tz]=opponents?steerAlongContact(p,opponents,x/norm*amp*max,z/norm*amp*max,responsive):[x/norm*amp*max,z/norm*amp*max];
+ let [tx,tz]=opponents?steerAlongContact(p,opponents,x/norm*amp*max,z/norm*amp*max,responsive):[x/norm*amp*max,z/norm*amp*max];
+ [tx,tz]=spacing(p,tx,tz,max);
  if(p.full){
   const size=Math.hypot(p.vx,p.vz);
   p.braced=!!(cover&&size<2.86&&turnAim&&dist(p,turnAim)<3.21);
@@ -924,6 +955,7 @@ function live(g,dt,input){
     aim=lerpSpot(aim,markTarget(open,0,false,RIM.z),.44);
    }
   }
+  if(g.match&&!on)aim=spreadDest(g,i,aim,5);
   if(s&&s.stage!=='set'){
    if(i===5&&(s.hit>0||(s.stage==='roll'&&s.age<.60&&g.handler===0))){speed=1.18;aim={x:s.x-s.side*.63,z:s.z+.54};}
    if(i===6){
@@ -1170,7 +1202,8 @@ function matchDefense(g,dt,input){
    const read=readMatchup(p,mark,g.time,on);
    const lane=on?read:lerpSpot(read,laneTarget(m.marks[i],g.handler,1,b,m.lanes),.23);
    const main=defSpot(on?read:lane,b,rim,on,g.clock),gap=dist(p,mark);p.handUp=on&&dist(b,rim)<8.2;p.defRole=main.kind;
-   const dest=m.help?.helper===i?m.help.step:m.help?.rotate===i?lerpSpot(main,markTarget(g.players[m.help.open],1,false,rim.z),.44):main;
+   let dest=m.help?.helper===i?m.help.step:m.help?.rotate===i?lerpSpot(main,markTarget(g.players[m.help.open],1,false,rim.z),.44):main;
+   if(!on)dest=spreadDest(g,i,dest,0);
    if(i===contest)p.guard=Math.max(p.guard,.15);
    const gb=getBack(p,dest,b,rim.z,on);
    if(gb.sprint){sprintTo(p,gb.dest,dt);continue;}
@@ -1218,6 +1251,7 @@ function advanceMovingShot(p,dt){
 }
 export function tick(g,dt,input={x:0,z:0,boost:false}){
  calmSeek=!!g.match&&(g.mode==='live'||g.mode==='match defense');
+ SPACE=calmSeek&&!g.drill?g:null;
  if(g.mode==='over'||g.mode==='period break')return;
  const expired=advanceGameClock(g,dt);
  if(expired&&g.mode!=='shot'){

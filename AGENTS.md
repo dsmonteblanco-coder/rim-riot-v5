@@ -206,3 +206,4 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - Phones in portrait get a rotate-to-landscape overlay; orientationchange re-fires resize.
 - Scoring audit: 96/96 increments explained by make events; FT credit guarded by shot.scored.
 - Open: shot posture/timing vs reference, defender separation.
+- Spacing: defenders steer out of teammates personal space (1.55 m) and keep ~1 m cushion off a slow handler; off-ball defender spots slide apart (spreadDest 1.75 m); contact solver resolves deep overlaps in one tick (handler-defender overlap pairs 38 -> 9 per 3 sim games).
