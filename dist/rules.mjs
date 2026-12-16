@@ -790,7 +790,7 @@ let SPACE=null;
 function spreadDest(g,i,dest,from){
  let x=dest.x,z=dest.z;
  for(let it=0;it<2;it++)for(let j=from;j<from+5;j++){if(j===i)continue;const q=g.players[j],dx=x-q.x,dz=z-q.z,d=Math.hypot(dx,dz);
-  if(d<1.75){const k=d>.01?(1.75-d)/d:0;x+=k?dx*k:(i<j?-1.75:1.75);z+=dz*k;}}
+  if(d<2.0){const k=d>.01?(2.0-d)/d:0;x+=k?dx*k:(i<j?-2.0:2.0);z+=dz*k;}}
  return x===dest.x&&z===dest.z?dest:{...dest,x,z};
 }
 const mateDef=(g,i)=>(i<5)!==(g.team===0);
@@ -804,11 +804,11 @@ function spacing(p,tx,tz,max){
   if(mate&&H&&!team===(g.handler<5)&&(Math.hypot(p.x-H.x,p.z-H.z)<1.3||Math.hypot(q.x-H.x,q.z-H.z)<1.3))continue; // two defenders walling the ball may stand close
   if(!mate&&g.flight&&!onBall)continue;
   if(onBall&&(Math.hypot(q.vx,q.vz)>1.8||Math.hypot(p.x-q.x,p.z-q.z)<.7))continue; // a driving handler: body contact decides, no backing off
-  const R=mate?(i===g.handler||j===g.handler?1.15:1.55):onBall&&!g.flight?1.0:.75;
+  const R=mate?(i===g.handler||j===g.handler?1.15:1.85):onBall&&!g.flight?1.0:.75;
   const dx=p.x-q.x,dz=p.z-q.z,d=Math.hypot(dx,dz);if(d>=R)continue;
   const w=(R-d)/R,k=d>.001?1/d:0;ax+=dx*k*w;az+=dz*k*w;}
  if(!ax&&!az)return [tx,tz];
- const s=max*(i===g.handler?.45:mateDef(g,i)?1.3:.95);let x=tx+ax*s,z=tz+az*s;const m=Math.hypot(x,z),lim=Math.max(max,Math.hypot(tx,tz));
+ const s=Math.max(max,2.6)*(i===g.handler?.45:mateDef(g,i)?1.4:.95);let x=tx+ax*s,z=tz+az*s;const m=Math.hypot(x,z),lim=Math.max(max,2.6,Math.hypot(tx,tz));
  if(m>lim){x*=lim/m;z*=lim/m;}return [x,z];
 }
 function steer(p,x,z,dt,max=4.0,turnAim=null,amount=1,cover=false,opponents=null,responsive=false){
@@ -1196,7 +1196,12 @@ function matchDefense(g,dt,input){
  if(g.charge&&g.charge.t>.20)for(let i=0;i<5;i++)if(i!==g.user&&dist(g.players[i],b)<near){near=dist(g.players[i],b);contest=i;}
  for(let i=0;i<10;i++)if(i!==g.handler&&i!==g.user){
   const p=g.players[i];
-  if(i>=5)seek(p,play.spots[i]??playerSpot(g,i,g.handler,rim),dt,5.45,null,1.62);
+  if(i>=5){let sp=play.spots[i]??playerSpot(g,i,g.handler,rim);
+   // Round 21: off-ball CPU offense spaces the floor (NBA ~4-5 m between perimeter players) unless its spot is a
+   // deliberate screen/hand-off spot right at the ball (< 1.4 m); this also pulls their defenders out of the pile.
+   const H=g.players[g.handler],hd=Math.hypot(sp.x-H.x,sp.z-H.z);
+   if(hd>1.4&&hd<3.2){const k=3.2/hd;sp={...sp,x:H.x+(sp.x-H.x)*k,z:H.z+(sp.z-H.z)*k};}
+   seek(p,sp,dt,5.45,null,1.62);}
   else {
    const mark=g.players[m.marks[i]],on=m.marks[i]===g.handler;
    const read=readMatchup(p,mark,g.time,on);

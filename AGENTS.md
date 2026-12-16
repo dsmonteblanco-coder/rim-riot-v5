@@ -211,3 +211,4 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - Dribble tempo: rk_drib plays at 1.45x (0.62 s per bounce, NBA ~0.55-0.65 s). QA: soak 4 games x 4 quarters issues 0; 90 s iPhone-emulation run no console errors.
 - Shot ball contact: sticky shooting hand in the cradle (clip side; the other only when >18 cm higher). Gap during jumper/layup/dunk hold max .31/.25/.50 m -> .026/.004/0 m.
 - Foot lock: locks feet up to 3.6 m/s foot speed (was 1.4), keeps the lock for 0.35 m, and covers the standing dribble. Planted-foot slip p50: walk 2.1 -> .05, strafe 2.5 -> .07, run 2.0 -> .17, dribble .6 -> 0 m/s.
+- Bunching: settled defenders now still make room (spacing used max=0 before); off-ball CPU offense keeps >=3.2 m from the ball unless screening (<1.4 m). Defender teammate pile-ups (>=2 mates within 1.6 m) 1919 -> 1348 per 3 sim games.
