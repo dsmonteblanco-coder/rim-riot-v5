@@ -181,3 +181,8 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - Pose database: the already retargeted locomotion and Rohr clips; feature used for matching is the left-foot lift-off phase (GPH) plus inertialization between locomotion states (round 16).
 - Tried adding rk_drib/rk_def to phase sync and inertialization: worst transition got worse (46 and 50 deg), reverted.
 - Kept: crossover clips (rk_xo/rk_btb/rk_btl) blend in and out over .22 s instead of .2 s hard swaps. Worst transition snap 19.0 deg (stage 1: 21.1).
+
+## Stage 3 — polish and performance check (Dec 15, 2026)
+- Reviewed play, dribble, crossover, layup, dunk and jumper renders: no new glitches found; shot ball stays on the hands (layup/dunk gap ~0 cm, jumper ~0 cm after the gather).
+- Frame time in desktop WebKit (iPhone 13 landscape emulation, full quality): median 86 ms vs 88 ms on round 18 (e339984). No regression. Not a real iPhone measurement.
+- No code change in this stage.
