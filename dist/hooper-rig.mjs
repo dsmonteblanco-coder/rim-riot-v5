@@ -355,6 +355,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     if (h.back && (want === 'run' || want === 'walk')) cur.timeScale = -cl(h.backV / v0 * 1.15, .25, 2.2);
     else if (h.stepTurn) cur.timeScale = cl(Math.abs(h.turn) * .4, .6, 1.3);
     else if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = cl(speed / v0 * (h.var?.cad ?? 1), .22, 1.8); // round 21: slow walks no longer skate (min .4 -> .22) // round 17: v0 of a mixamo clip = its own foot speed (in-place takes) // round 11: wider match range = less foot skate
+    else if (/^rk_drib/.test(want)) cur.timeScale = 1.45; // round 21: the Rohr take bounces every 0.9 s; NBA live dribble ~0.55-0.65 s
     else cur.timeScale = sliding ? cl(Math.max(h.slideV, speed * .85) / v0, .35, 2.2) : 1; // round 21: diagonal slides sweep at the full ground speed
   }
   // three's mixer skips writing a bone whose track value did not change, so undo last frame's layers first
