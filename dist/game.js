@@ -194,6 +194,7 @@ addEventListener('pointermove',e=>{
 });
 stick.addEventListener('lostpointercapture',e=>endThumb(e.pointerId));
 addEventListener('orientationchange',()=>{
+ for(const ms of [120,400,900])setTimeout(()=>dispatchEvent(new Event('resize')),ms); // round 21: iOS reports the new size late
  endThumb();courtTap=null;
  if(sprintFinger!==null)endSprint();
  if(shotFinger!==null)endTouchShot(shotFinger,false);

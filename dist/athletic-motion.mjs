@@ -51,7 +51,7 @@ export function athleticSteer(p,tx,tz,dt,aim,cover=false){
  // Round 20a: no spin on a reversal. A direction change over ~120 deg first holds the hips (backpedal / retreat
  // for ~0.4 s, as a pro plants and pushes back), then opens up at a capped rate. Shortest angle via wrap().
  const off=Math.abs(wrap((want>.4?Math.atan2(tx,tz):face)-p.face)); // the stick's direction, not the braking velocity
- if(p.ctl&&off>2.1&&now>.25)p.revT=(p.revT||0)+dt;else if(off<1.2)p.revT=0;
+ if((p.ctl||p.prof)&&off>2.1&&now>.25)p.revT=(p.revT||0)+dt;else if(off<1.2)p.revT=0;
  if(p.revT>0&&p.revT<.42)face=p.face;
  const turnSpeed=p.gait==='run'?lerp(9,6.8,unit(now/5)):12.8,cap=(p.revT>0?5.2:8.6)*dt;
  p.face+=bound(wrap(face-p.face)*(1-Math.exp(-turnSpeed*dt)),-cap,cap);

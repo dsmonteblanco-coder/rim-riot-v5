@@ -14,7 +14,7 @@ function run(ctl,deg,aim=null){
  return {maxRate:maxRate*57.3,swing04:swing04*57.3,end:Math.abs(wrap(p.face-a))*57.3};
 }
 test('joystick reversal: no spin, capped yaw rate, still turns round in the end',()=>{
- for(const ctl of [true])for(const deg of [180,-170,150]){
+ for(const ctl of [true,false])for(const deg of [180,-170,150]){
   const r=run(ctl,deg);
   assert.ok(r.maxRate<=8.6*57.3+1,'yaw rate '+r.maxRate.toFixed(0));
   assert.ok(r.swing04<25,'turned '+r.swing04.toFixed(0)+' deg in the first 0.4 s ('+deg+')');

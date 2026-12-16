@@ -13,7 +13,7 @@ import { COURT_MIRROR } from './ball-physics.mjs';
 import { BALL_PATHS } from './ball-paths.mjs';
 import { RK_YAW, faceForward } from './rk-facing.mjs';
 // Round 19: asset version so phones never mix a cached rig / clip from an older build with new code.
-export const AV = '?v=r20';
+export const AV = '?v=r21';
 const KITLOOK = typeof location === 'undefined' || !/[?&]kitlook=0/.test(location.search);
 
 const HAIR = ['RR_Hair_fade','RR_Hair_short','RR_Hair_crop','RR_Hair_buzz','RR_Hair_twists','RR_Hair_afro','RR_Hair_cornrows','RR_Hair_dreads','RR_Hair_bun','RR_Hair_fadebase'];
@@ -350,9 +350,9 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   if (cur) {
     // Round 8: playback = ground speed / the clip's own foot speed (measured at load), so planted feet don't skate.
     const v0 = GAIT[clipW] ?? GAIT[want];
-    if (h.back && (want === 'run' || want === 'walk')) cur.timeScale = -cl(h.backV / v0 * 1.15, .45, 2.2);
+    if (h.back && (want === 'run' || want === 'walk')) cur.timeScale = -cl(h.backV / v0 * 1.15, .25, 2.2);
     else if (h.stepTurn) cur.timeScale = cl(Math.abs(h.turn) * .4, .6, 1.3);
-    else if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = cl(speed / v0 * (h.var?.cad ?? 1), .4, 1.8); // round 17: v0 of a mixamo clip = its own foot speed (in-place takes) // round 11: wider match range = less foot skate
+    else if (want === 'run' || want === 'sprint' || want === 'walk') cur.timeScale = cl(speed / v0 * (h.var?.cad ?? 1), .22, 1.8); // round 21: slow walks no longer skate (min .4 -> .22) // round 17: v0 of a mixamo clip = its own foot speed (in-place takes) // round 11: wider match range = less foot skate
     else cur.timeScale = sliding ? cl(h.slideV / v0, .35, 2.2) : 1;
   }
   // three's mixer skips writing a bone whose track value did not change, so undo last frame's layers first
@@ -918,6 +918,14 @@ function ballContact(h, a, p, g, i, team, act, ballAt, dt) {
     const S = clipName.endsWith('_l') ? A.sides[0] : A.sides[1];
     for (const O of A.sides) O.ikw = 0;
     const palmNow = () => S.hd.getWorldPosition(new T.Vector3()).add(palmOffset(S)).add(new T.Vector3(0, -(BR + .012), 0));
+    // Round 21: the Rohr take swings the hand up to ~1.6 m between bounces (looks detached). Free frames: IK the
+    // dribble hand down to waist height just above the ball, so it rides the ball up and meets it at the top.
+    if (bp.h[k] !== '1') {
+      h.model.updateMatrixWorld(true); const hw = S.hd.getWorldPosition(new T.Vector3()), sg = S === A.sides[0] ? 1 : -1;
+      const top = (h.dribTop ?? hw.y), ty = Math.min(hw.y, Math.max(loc.y + BR + .1, top - .08));
+      const tgt = new T.Vector3(hw.x + (loc.x - hw.x) * .6, ty, hw.z + (loc.z - hw.z) * .6);
+      if (hw.distanceTo(tgt) > .02) ikArm(S, tgt, new T.Vector3(.75 * sg * lx - .3 * fx, -.6, .75 * sg * lz - .3 * fz).normalize(), 1);
+    } else { h.model.updateMatrixWorld(true); h.dribTop = S.hd.getWorldPosition(new T.Vector3()).y; }
     if (bp.h[k] === '1') loc.copy(palmNow()); else if (bp.h[k2] === '1') loc.lerp(palmNow(), u); // held until the release sample
     a.ballOverride = loc;
     a.ballFix = () => { if (bp.h[k] === '1' && bp.h[k2] === '1') a.ballOverride.copy(palmNow()); };

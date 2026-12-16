@@ -199,3 +199,10 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 ## Round 20a (Dec 16, 2026)
 - No spin on reversals (user-controlled player): athleticSteer holds the hips ~0.42 s when the stick turns >120 deg (backpedal/retreat dribble, reversed locomotion for offense too), then turns at <=5.2 rad/s; visual yaw spring cap 7.5 rad/s. Test tests/round20-turn.test.mjs.
 - Open: defender separation/cushion, rk_drib hand lifts to ~1.6 m between bounces (clip), accel/latency tuning.
+
+## Round 21 (Dec 16, 2026)
+- CPU players get the reversal hip-hold too (p.ctl||p.prof). Locomotion timeScale floor .4->.22 (walk), backpedal .45->.25: less skating at slow speed.
+- rk_drib free frames: IK the dribble hand to waist height over the ball (hand max 1.71 -> 1.13 m).
+- Phones in portrait get a rotate-to-landscape overlay; orientationchange re-fires resize.
+- Scoring audit: 96/96 increments explained by make events; FT credit guarded by shot.scored.
+- Open: shot posture/timing vs reference, defender separation.
