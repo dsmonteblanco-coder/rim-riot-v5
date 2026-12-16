@@ -291,7 +291,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     else if (want === 'sprint' && ok('mx_sprint')) mo = 'mx_sprint';
   }
   const clipW = useUal ? UALMAP[want] : mo || want;
-  play(h, clipW, isMocapClip(clipW) && /slide|strafe|rk_def/.test(h.current?.getClip().name || '') ? .4 : isMocapClip(clipW) ? .26 : clipW.startsWith('bb_') && !clipW.startsWith('bb_xo') ? .3 : loco(want) && loco(h.gait) ? .3 : (want === 'idle' && loco(h.gait)) || (loco(want) && h.gait === 'idle') ? .34 : .2);
+  play(h, clipW, isMocapClip(clipW) && /slide|strafe|rk_def/.test(h.current?.getClip().name || '') ? .4 : /^rk_(xo|btb|btl)/.test(clipW) || /^rk_(xo|btb|btl)/.test(h.current?.getClip().name || '') ? .22 : isMocapClip(clipW) ? .26 : clipW.startsWith('bb_') && !clipW.startsWith('bb_xo') ? .3 : loco(want) && loco(h.gait) ? .3 : (want === 'idle' && loco(h.gait)) || (loco(want) && h.gait === 'idle') ? .34 : .2);
   h.gait = loco(want) || want === 'idle' ? want : 'other';
   const cur = h.current;
   if (cur) {

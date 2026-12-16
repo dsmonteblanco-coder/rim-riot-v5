@@ -176,3 +176,8 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - Release frames (RK_EV): lay 1.27, dunk .88, jump 1.12, three 1.55, ft 2.15.
 - Animation-driven ball: dist/ball-paths.mjs holds the dribble ball path baked from the clip palm (held under the palm at contact, ballistic bounce to the floor between). Test: tests/anim-ball.test.mjs. Measured held gap 1.2 cm.
 - Transitions into mocap shots/blocks from slides or rk_def fade over .4 s. Worst transition snap 21.1 deg (was 28.5).
+
+## Stage 2 — lean motion matching / transitions (Dec 15, 2026)
+- Pose database: the already retargeted locomotion and Rohr clips; feature used for matching is the left-foot lift-off phase (GPH) plus inertialization between locomotion states (round 16).
+- Tried adding rk_drib/rk_def to phase sync and inertialization: worst transition got worse (46 and 50 deg), reverted.
+- Kept: crossover clips (rk_xo/rk_btb/rk_btl) blend in and out over .22 s instead of .2 s hard swaps. Worst transition snap 19.0 deg (stage 1: 21.1).
