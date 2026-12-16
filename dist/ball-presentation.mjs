@@ -31,8 +31,8 @@ export function updateNet(net,rest,force,t=null){
  for(let i=0;i<pos.count;i++){
   const x=rest[i*3],y=rest[i*3+1],z=rest[i*3+2],d=(u.top-y)/u.span;
   const sw=sway==null?0:decay*Math.sin(2*Math.PI*1.7*sway-2.4*d),sw2=sway==null?0:decay*Math.cos(2*Math.PI*1.25*sway-2*d);
-  const k=1-.2*force*Math.sin(Math.PI*Math.min(1,d));
-  pos.setXYZ(i,x*k+.03*sw*d,y-(.12*force+.045*Math.abs(sw))*d**1.2,z*k+.045*force*d+.035*sw2*d);
+  const k=1-.3*force*Math.sin(Math.PI*Math.min(1,d));
+  pos.setXYZ(i,x*k+.05*sw*d,y-(.22*force+.07*Math.abs(sw))*d**1.2,z*k+.07*force*d+.055*sw2*d); // round 19: bigger, readable swish
  }
  u.impulse=force;u.swaying=sway!=null;pos.needsUpdate=true;
  return true;

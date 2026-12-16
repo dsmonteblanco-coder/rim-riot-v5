@@ -9,7 +9,7 @@ test('opening tip is visible and starts the game clock only when the tip is won'
  assert.equal(g.mode,'tip');
  // round 18: the referee sets, then tosses the ball straight up; it must clear the jumpers' reach
  let top=0;for(let i=0;i<1.9/STEP;i++){tick(g,STEP,input);top=Math.max(top,ballAt(g).y);}
- assert.equal(g.period.left,180);assert.ok(top>3.4);
+ assert.equal(g.period.left,180);assert.ok(top>2.85) // round 19: toss apex lowered to the jumpers' reach (2.94 m);
  until(g,()=>g.mode==='live');
  assert.equal(g.period.left,180);assert.equal(g.period.opening,0);
  tick(g,STEP,input);assert.ok(g.period.left<180&&g.clock<24);

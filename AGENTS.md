@@ -186,3 +186,12 @@ All 218 tests pass. Test: https://test.rim-riot-v5.pages.dev
 - Reviewed play, dribble, crossover, layup, dunk and jumper renders: no new glitches found; shot ball stays on the hands (layup/dunk gap ~0 cm, jumper ~0 cm after the gather).
 - Frame time in desktop WebKit (iPhone 13 landscape emulation, full quality): median 86 ms vs 88 ms on round 18 (e339984). No regression. Not a real iPhone measurement.
 - No code change in this stage.
+
+## Round 19 — iPhone playtest fixes (Dec 15, 2026)
+- Backwards players: the Rohr (rk_) takes face -Z while the Mixamo clips face +Z, so dribblers, shooters, passers and free-throw shooters played facing away from the play ("shooting backwards"). dist/rk-facing.mjs turns each clip about the vertical at load (RK_YAW, measured at release/apex); dribble ball paths are rotated to match.
+- iPhone A-pose: could not be reproduced in WebKit iPhone emulation (clips load, no 404s, legs animate). Hedges: quantized skin attributes expanded to floats at load; a GPU skinning self-test (bind vs swung limbs rendered to a 48 px target) falls back to the v5 CPU-deformed bodies if skinning does nothing (?skintest=fail forces it); asset URLs versioned (?v=r19) and _headers no-cache on /assets and /vendor; an on-screen red error badge shows load/runtime errors on phones.
+- Moving dribbler walks (Rohr dribble is a standing take: legs slid). Jump ball: straight jump (idle legs), right arm straight up with IK to the ball, left arm down; toss apex 3.62 -> 2.94 m so the hand meets it at the peak (3-9 cm).
+- Loose balls under the glass / on the baseline: chase target reaches z -6.02 (was -5.75) and a dead ball within 1.05 m is scooped (no forced inbound).
+- Passes 11 m/s with range-scaled loft (.24-.85 m); "PASS IN FLIGHT" only while the ball is in the air; bigger net swish.
+- Scoring audited with a sim harness (107/107 makes credited to the right hoop/team): rules were correct; the wrong-team reports match the backwards-facing clips. tests/round19.test.mjs.
+

@@ -13,7 +13,7 @@ import {arenaEnvironment} from './arena-env.mjs';
 import {buildVoltSkin} from './volt-skin.mjs';
 import {loadRosterFaces} from './roster-faces.mjs';
 import * as T from './vendor/three.module.min.js';
-import {createAthlete,poseAthlete,setBenchmarkSkin,setPlayerEnv} from './hooper-rig.mjs';
+import {createAthlete,poseAthlete,setBenchmarkSkin,setPlayerEnv,hooperReady,skinSelfTest} from './hooper-rig.mjs';
 import {startMovementPreview,stepMovementPreview} from './movement-preview.mjs';
 import {RIM,ballAt,clamp,mix,ROSTER,TIP} from './rules.mjs';
 
@@ -195,6 +195,7 @@ export function createScene(canvas){
  // Round 9: arena image-based reflections (procedural, built once) on the players only: on the floor/crowd it
  // halved fps in the throttled phone test. Dropped by the automatic quality fallback.
  const lite=touch&&!/[?&]lite=0/.test(location.search)||/[?&]lite=1/.test(location.search);
+ hooperReady.then(L=>{if(L)setTimeout(()=>skinSelfTest(renderer),0);}); // round 19: GPU skinning self-test (iPhone A-pose)
  let envTex=null;try{if(!lite&&!/[?&]env=0/.test(location.search))envTex=arenaEnvironment(renderer);setPlayerEnv(envTex);}catch(e){console.warn('arena env',e);}
  scene.add(new T.HemisphereLight(0xb8d8ff,0xA47A5E,1.67));
  const sun=new T.DirectionalLight(0xffe9d5,2.68);sun.position.set(2.8,5.3,-4);scene.add(sun);

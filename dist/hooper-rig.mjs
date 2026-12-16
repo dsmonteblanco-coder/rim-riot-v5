@@ -11,33 +11,45 @@ import { prepJersey, prepShorts, kitMaterial, setKitColors } from './kit-look.mj
 import { shotScrub, RELEASE } from './shot-timing.mjs';
 import { COURT_MIRROR } from './ball-physics.mjs';
 import { BALL_PATHS } from './ball-paths.mjs';
+import { RK_YAW, faceForward } from './rk-facing.mjs';
+// Round 19: asset version so phones never mix a cached rig / clip from an older build with new code.
+export const AV = '?v=r19';
 const KITLOOK = typeof location === 'undefined' || !/[?&]kitlook=0/.test(location.search);
 
 const HAIR = ['RR_Hair_fade','RR_Hair_short','RR_Hair_crop','RR_Hair_buzz','RR_Hair_twists','RR_Hair_afro','RR_Hair_cornrows','RR_Hair_dreads','RR_Hair_bun','RR_Hair_fadebase'];
 const HIDE = new Set(['RR_Hair_afro','RR_Hair_bun','RR_Hair_cornrows','RR_Hair_dreads','RR_Hair_twists','RR_Beard_full','RR_Beard_short']);
 let lib = null;
+
+for (const [n, bp] of Object.entries(BALL_PATHS)) { const y = RK_YAW[n] || 0, c = Math.cos(-y), sn = Math.sin(-y); if (!y || bp.rot) continue; bp.rot = true; for (let i = 0; i < bp.p.length; i += 3) { const x = bp.p[i], z = bp.p[i + 2]; bp.p[i] = x * c + z * sn; bp.p[i + 2] = -x * sn + z * c; } }
 export const hooperReady = (() => {
   if (/[?&]hooper=0/.test(location.search)) return Promise.resolve(null);
   const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-  return loader.loadAsync('./assets/v2/hooper.glb').then(async g => {
+  return loader.loadAsync('./assets/v2/hooper.glb' + AV).then(async g => {
     const clips = {}; for (const c of g.animations) clips[c.name] = c;
+    // Round 19: iPhone Safari (ANGLE on Metal) drew the players in their bind pose: the rig's quantized skin attributes
+    // (8-bit joint indices, normalized 8/16-bit positions, 3-wide 8-bit colours) are expanded to plain floats once at load.
+    if (!/[?&]dequant=0/.test(location.search)) g.scene.traverse(o => { if (!o.isMesh) return; for (const [k, a] of Object.entries(o.geometry.attributes)) {
+      if (a.isInterleavedBufferAttribute || (a.array instanceof Float32Array && !a.normalized)) continue;
+      const n = a.count, sz = a.itemSize, f = new Float32Array(n * sz);
+      for (let i = 0; i < n; i++) for (let c = 0; c < sz; c++) f[i * sz + c] = a.getComponent ? a.getComponent(i, c) : [a.getX, a.getY, a.getZ, a.getW][c].call(a, i);
+      o.geometry.setAttribute(k, new T.BufferAttribute(f, sz)); } });
     lib = { scene: g.scene, clips };
     // Round 4: bake v2's Rohr (bb) and Mixamo (mx2) mocap onto this rig, as v2 does at load.
     const rl = new GLTFLoader(); rl.setMeshoptDecoder(MeshoptDecoder);
-    await rl.loadAsync('./assets/v2/hooper_mx2.glb').then(x => applyMx2(g.scene, x, clips)).catch(e => console.warn('mx2 retarget', e));
-    await rl.loadAsync('./assets/v2/hooper_bb.glb').then(y => applyBb(g.scene, y, clips)).catch(e => console.warn('bb retarget', e));
+    await rl.loadAsync('./assets/v2/hooper_mx2.glb' + AV).then(x => applyMx2(g.scene, x, clips)).catch(e => console.warn('mx2 retarget', e));
+    await rl.loadAsync('./assets/v2/hooper_bb.glb' + AV).then(y => applyBb(g.scene, y, clips)).catch(e => console.warn('bb retarget', e));
     // Round 15: Quaternius UAL (CC0) jog / sprint / walk for gait variety across the ten players.
-    if (/[?&]ual=(1|all)/.test(location.search)) await rl.loadAsync('./assets/v2/hooper_ual.glb').then(y => applyUal(g.scene, y, clips)).catch(e => console.warn('ual retarget', e));
+    if (/[?&]ual=(1|all)/.test(location.search)) await rl.loadAsync('./assets/v2/hooper_ual.glb' + AV).then(y => applyUal(g.scene, y, clips)).catch(e => console.warn('ual retarget', e));
     // Round 17: Mixamo locomotion (jog, run, sprint, left/right strafes) baked through the generic applyMocap path
     // (tools/mixamo_to_glb.py). Replaces round 16's CMU cycles, whose retarget crouched/twisted. ?mocap=0 = off.
     if (!/[?&]mocap=0/.test(location.search)) {
-      const meta = await fetch('./assets/v2/mocap/manifest.json').then(r => r.json()).catch(() => ({}));
+      const meta = await fetch('./assets/v2/mocap/manifest.json' + AV).then(r => r.json()).catch(() => ({}));
       for (const n of MIXCLIPS)
-        await rl.loadAsync('./assets/v2/mocap/' + n + '.glb').then(y => (/[?&]mixbake=1/.test(location.search) ? applyMocap : nativeMocap)(g.scene, y, clips, { meta }, n)).catch(e => console.warn('mocap', n, e));
+        await rl.loadAsync('./assets/v2/mocap/' + n + '.glb' + AV).then(y => (/[?&]mixbake=1/.test(location.search) ? applyMocap : nativeMocap)(g.scene, y, clips, { meta }, n)).catch(e => console.warn('mocap', n, e));
     }
     // Stage 1: Rohr / Rokoko basketball mocap (tools/rohr_to_glb.py + tools/slice_glb.mjs), Mixamo-standard rest, played natively. ?rk=0 = off.
     if (!/[?&]rk=0/.test(location.search)) {
-      await Promise.all(RKCLIPS.map(n => rl.loadAsync('./assets/v2/mocap/rk/' + n + '.glb').then(y => nativeMocap(g.scene, y, clips, {}, n)).catch(e => console.warn('rk', n, e))));
+      await Promise.all(RKCLIPS.map(n => rl.loadAsync('./assets/v2/mocap/rk/' + n + '.glb' + AV).then(y => { nativeMocap(g.scene, y, clips, {}, n); if (clips[n]) faceForward(g.scene, clips[n], RK_YAW[n] || 0); }).catch(e => console.warn('rk', n, e))));
     }
     // Round 7: keep only rotations (+ Hips.position) so the athletic bone proportions below are not overwritten.
     for (const c of Object.values(clips)) c.tracks = c.tracks.filter(t => t.name.endsWith('.quaternion') || t.name === 'mixamorigHips.position');
@@ -109,6 +121,35 @@ function dressKit(model, team, i) {
   });
 }
 
+
+// Round 19: GPU skinning self-test. On the owner's iPhone every hooper stayed in its bind (A) pose while the clips ran:
+// the bones moved but the GPU skinning did not. Render one rig twice (bind pose / limbs swung) into a tiny target and
+// compare silhouettes. No difference = skinning broken on this GPU: fall back to the v5 CPU-deformed bodies.
+let SKIN_BAD = false;
+export function skinSelfTest(renderer) {
+  try {
+    if (!lib || !renderer) return null;
+    if (/[?&]skintest=fail/.test(location.search)) { SKIN_BAD = true; return false; }
+    const m = cloneSkeleton(lib.scene), sc = new T.Scene(); sc.add(m); sc.overrideMaterial = new T.MeshBasicMaterial({ color: 0xffffff });
+    const cam = new T.OrthographicCamera(-1.2, 1.2, 2.3, -.1, -10, 10); cam.position.set(0, 0, 5); cam.lookAt(0, 0, 0);
+    const rt = new T.WebGLRenderTarget(48, 48), px = () => { const b = new Uint8Array(48 * 48 * 4); renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.render(sc, cam); renderer.readRenderTargetPixels(rt, 0, 0, 48, 48, b); renderer.setRenderTarget(null); return b; };
+    m.updateMatrixWorld(true); const a0 = px();
+    const swing = (n, ax, ang) => { const o = m.getObjectByName(n); if (o) o.quaternion.multiply(new T.Quaternion().setFromAxisAngle(ax, ang)); };
+    swing('mixamorigLeftArm', new T.Vector3(1, 0, 0), 1.4); swing('mixamorigRightArm', new T.Vector3(1, 0, 0), -1.4); swing('mixamorigLeftUpLeg', new T.Vector3(0, 0, 1), .9); swing('mixamorigRightUpLeg', new T.Vector3(0, 0, 1), -.9);
+    m.updateMatrixWorld(true); const a1 = px();
+    let diff = 0, lit = 0, lit1 = 0; for (let i = 0; i < a0.length; i += 4) { const p0 = a0[i] > 128, p1 = a1[i] > 128; if (p0) lit++; if (p1) lit1++; if (p0 !== p1) diff++; }
+    rt.dispose(); sc.overrideMaterial.dispose();
+    const ok = lit < 20 || lit1 < 20 || diff > 12; // nothing drawn (headless / no readback) counts as unknown = keep the rig
+    if (typeof window !== 'undefined') window.__rrSkin = { ok, diff, lit, lit1 };
+    if (!ok) { SKIN_BAD = true; console.warn('hooper skinning unavailable on this GPU: simplified players', diff, lit); }
+    return ok;
+  } catch (e) { console.warn('hooper skin test', e); return null; }
+}
+function skinFallback(a) {
+  const h = a.hooper; if (!h) return; h.model.visible = false; h.model.parent?.remove(h.model);
+  for (const [c, v] of a._v5vis || []) c.visible = v; if (a.skin?.mesh) a.skin.mesh.visible = true; a.hooper = null;
+}
+
 export function createAthlete(scene, away, number, teamOverride) {
   const a = createV5(scene, away, number);
   a.hooper = null; a._index = counter++;
@@ -120,6 +161,7 @@ export function createAthlete(scene, away, number, teamOverride) {
     dressKit(model, team, idx); const rec = { model, team }; dressed.push(rec);
     a.root.add(model);
     // hide the v5 procedural body, keep the root, shadow and placement
+    a._v5vis = a.root.children.filter(c => c !== model).map(c => [c, c.visible]);
     for (const c of a.root.children) if (c !== model) c.visible = false;
     if (a.skin?.mesh) a.skin.mesh.visible = false;
     const mixer = new T.AnimationMixer(model);
@@ -194,6 +236,7 @@ function play(h, name, fade = .18, once = false) {
 
 const mix = (a,b,t)=>a+(b-a)*t;
 export function poseAthlete(a, p, g, i, dt, ballAt) {
+  if (SKIN_BAD && a.hooper) skinFallback(a);
   if (!a.hooper) poseV5(a, p, g, i, dt, ballAt);
   else {
     // Round 4: the v5 body is hidden under the hooper, so only do v5's placement
@@ -234,7 +277,8 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
       const ev = k === 'dunk' ? { rel: .88, start: 0 } : k === 'lay' ? { rel: 1.23, start: .2 } : { rel: .70, start: 0 };
       scrub = shotScrub(h.shot ??= {}, act, ev, dt); // round 18: forward-only, ball leaves at the clip's release frame
     }
-  }  else if (p.jump > .08 && g.team !== team && has('rk_block')) { want = 'rk_block'; scrub = Math.min(h.actions.rk_block.getClip().duration, Math.max(0, p.vy != null ? .66 - p.vy / 9.81 : .3)); } // Stage 1: Rohr shot block; clip apex ~.66 s
+  }  else if (p.tipReach || p.tipCrouch) want = 'idle'; // round 19: jump ball = straight vertical jump, legs together (no splayed jump clip)
+  else if (p.jump > .08 && g.team !== team && has('rk_block')) { want = 'rk_block'; scrub = Math.min(h.actions.rk_block.getClip().duration, Math.max(0, p.vy != null ? .66 - p.vy / 9.81 : .3)); } // Stage 1: Rohr shot block; clip apex ~.66 s
   else if (p.jump > .08) want = 'jump';
   else if (p.passPose && !act && has('rk_pass')) { want = p.hand < 0 && has('rk_pass_l') ? 'rk_pass_l' : 'rk_pass'; scrub = Math.min(h.actions[want].getClip().duration, p.passPose.age * (h.actions[want].getClip().duration / .46)); } // Stage 1: Rohr chest pass
   else if (p.cross > .02) {
@@ -265,7 +309,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   // Round 11: gait thresholds with hysteresis (no flicker between clips) and a jog band so walk never plays at 2x.
   else if (speed > (h.gait === 'sprint' ? 4.2 : 4.8)) want = 'sprint';
   else if (speed > (h.gait === 'run' || h.gait === 'sprint' ? 1.45 : 1.9)) want = 'run';
-  else if (speed > (h.gait === 'idle' ? .45 : .25)) want = onBall ? dribClip(has, p) : 'walk';
+  else if (speed > (h.gait === 'idle' ? .45 : .25)) want = onBall && speed < (h.gait === 'walk' ? .55 : .75) ? dribClip(has, p) : 'walk'; // round 19: a moving dribbler walks (the Rohr dribble is a standing take: legs slid)
   else if (onBall) want = dribClip(has, p);
   // Round 15: step-turns. Turning on the spot plays a short stepping cycle instead of a turret rotation.
   { const y = a.yaw ?? p.face; let dy = y - (h.pyaw ?? y); dy = Math.atan2(Math.sin(dy), Math.cos(dy)); h.pyaw = y;
@@ -329,9 +373,10 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   lean(h, a, p, g, dt, speed, sliding, !!act || p.jump > .05 || p.cross > .02 || /^(bb_|rk_)/.test(h.current?.getClip().name || ''));
   life(h, a, p, g, i, dt, speed, want, act, ballAt);
   if (g.team === team) h.back = 0;
-  const armMode = p.tipReach && p.jump > .05 ? 'contest' : !act && p.jump > .05 && g.team !== team ? 'contest' : !act && p.handUp && g.team !== team && p.jump <= .05 && !h.back ? 'handup' : act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
+  const armMode = p.tipReach ? 'tip' : !act && p.jump > .05 && g.team !== team ? 'contest' : !act && p.handUp && g.team !== team && p.jump <= .05 && !h.back ? 'handup' : act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
   if (QAON) h.qa = { act: act?.kind || '', want, armMode, onBall, cross: (p.cross || 0) > .02, jump: +(p.jump || 0).toFixed(2), handUp: !!p.handUp, guard: (p.guard || 0) > .05, def: g.team !== team, pass: g.pass ? (g.pass.from === i ? 'from' : g.pass.to === i ? 'to' : '') : '', mode: g.mode, tip: !!g.match?.tip };
   armsAndFeet(h, a, p, dt, armMode);
+  if (p.tipReach && typeof ballAt === 'function' && h.st?.armRig) tipContact(h, a, p, g, ballAt, dt); // round 19: reaching hand meets the toss
   footLock(h, a, p, dt, !act && !(p.jump > .05) && !p.moveShot && !p.finishFlow && !/^(bb_|rk_)/.test(h.current?.getClip().name || ''));
   kneeLimit(h); // round 17: hinge limit, no hyperextended knees after blending/inertialization
   // Round 18: arm joint limits on every pose; then no bone turns faster than RATE_MAX from the last shown pose
@@ -642,7 +687,8 @@ function armsAndFeet(h, a, p, dt, mode) {
     for (const S of A.sides) {
       if (!S.sh || !S.el || !S.hd) continue;
       const sg = S.sg; let U, F;
-      if (mode === 'contest') { U = nv(.22 * sg, 1, .12); F = nv(.12 * sg, 1, .2); } // round 9c: contest = both arms up, apart (no crossing into the head)
+      if (mode === 'tip') { if (sg < 0) { U = nv(-.04, 1, .1); F = nv(-.02, 1, .14); } else { U = nv(.12, -1, .04); F = nv(.06, -.96, .2); } } // round 19: tip = right arm straight up, left arm down
+      else if (mode === 'contest') { U = nv(.22 * sg, 1, .12); F = nv(.12 * sg, 1, .2); } // round 9c: contest = both arms up, apart (no crossing into the head)
       else if (mode === 'handup') { // Round 10a: on-ball, one hand high to the shot, the other low to the dribble
         if (sg > 0) { U = nv(.2, .85, .45); F = nv(.08, .95, .25); } else { U = nv(-.5, -.78, .32); F = nv(-.28, .05, .95); } }
       else if (mode === 'guard') { U = nv(.34 * sg, -.9, .2); F = nv(.3 * sg, -.25, .92); } // round 11: hands active at the hips, not an A-pose
@@ -748,6 +794,18 @@ function holderOf(g) {
   const ft = g.match?.freeThrows; if (ft) return ft.flight ? -1 : ft.shooter;
   const ib = g.match?.inbound; if (ib) return ib.release ? -1 : ib.passer;
   if (g.pass) return -1; return g.handler ?? -1;
+}
+function tipContact(h, a, p, g, ballAt, dt) {
+  const A = h.st.armRig, S = A.sides.find(x => x.sg < 0); if (!S?.hd) return;
+  const b0 = ballAt(g); if (!b0) return; h.model.updateMatrixWorld(true);
+  const ball = new T.Vector3(b0.x, b0.y, b0.z), palm = S.hd.getWorldPosition(new T.Vector3()).add(palmOffset(S));
+  const d = palm.distanceTo(ball) - BR, w = cl(1 - (d - .25) / .5, 0, 1);
+  h.tipW = (h.tipW || 0) + (w - (h.tipW || 0)) * (1 - Math.exp(-18 * dt));
+  if (QAON && h.qa) h.qa.tipGap = +d.toFixed(3);
+  if (h.tipW < .02) return;
+  const goal = ball.clone().add(new T.Vector3(0, -(BR + .01), 0)).sub(palmOffset(S));
+  const yaw = a.yaw ?? 0; ikArm(S, goal, new T.Vector3(-Math.cos(yaw), -.2, Math.sin(yaw)).normalize(), h.tipW);
+  if (QAON && h.qa) { h.model.updateMatrixWorld(true); h.qa.tipGapIK = +(S.hd.getWorldPosition(new T.Vector3()).add(palmOffset(S)).distanceTo(ball) - BR).toFixed(3); }
 }
 function ikArm(S, target, pole, w) {
   // two-bone IK: shoulder S.sh, elbow S.el, hand S.hd (palm offset ignored: target is the wrist goal)

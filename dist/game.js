@@ -290,8 +290,8 @@ function update(){
  shot.disabled=dock.shotDisabled;
  $('player').textContent=ROSTER[g.user].toUpperCase();
  const viewShot=live?readShot(g):null;
- $('cue').textContent=ft?(mode==='free throw setup'?'SETTING THE LANE':'FREE THROW '+(ft.total-ft.left+1)+' / '+ft.total):g.match?.pendingFoul?'SHOOTING FOUL':mode==='tip'?'JUMP BALL':mode==='team pass'?'PASS IN FLIGHT':rep?'LIVE REBOUND':mode==='inbound'?'INBOUND':br?'GET BACK':defense?'STAY IN FRONT':
-  pivot?'PIVOT · PASS OR SHOOT':live&&(g.players[g.handler].cross>.10||g.players[g.handler].move)?MOVE_LABEL[g.players[g.handler].move?.kind||'cross']:mode==='shot'?'SHOT AWAY':(mode==='pass'||mode==='team pass')?'PASS IN FLIGHT':drill&&!drill.manual?'BROADCAST BENCHMARK':
+ $('cue').textContent=ft?(mode==='free throw setup'?'SETTING THE LANE':'FREE THROW '+(ft.total-ft.left+1)+' / '+ft.total):g.match?.pendingFoul?'SHOOTING FOUL':mode==='tip'?'JUMP BALL':mode==='team pass'&&(g.pass&&g.pass.t<(g.pass.prep||0)+g.pass.dur)?'PASS IN FLIGHT':rep?'LIVE REBOUND':mode==='inbound'?'INBOUND':br?'GET BACK':defense?'STAY IN FRONT':
+  pivot?'PIVOT · PASS OR SHOOT':live&&(g.players[g.handler].cross>.10||g.players[g.handler].move)?MOVE_LABEL[g.players[g.handler].move?.kind||'cross']:mode==='shot'?'SHOT AWAY':(mode==='pass'||mode==='team pass')&&(g.pass&&g.pass.t<(g.pass.prep||0)+g.pass.dur)?'PASS IN FLIGHT':drill&&!drill.manual?'BROADCAST BENCHMARK':
   viewShot?.range<2.2?'FINISH AT THE RIM':viewShot?.contest>.37?'PRESSURE':'ATTACK';
  $('home').textContent=String(g.score[0]);$('away').textContent=String(g.score[1]);
  $('clock').textContent=ft?'FREE THROWS':cGame?'SHOT '+String(Math.ceil(g.clock)).padStart(2,'0'):rep||br?'LIVE':String(Math.ceil(g.clock)).padStart(2,'0');
@@ -317,7 +317,7 @@ function update(){
  if(f&&f.id!==lastCall){lastCall=f.id;currentMessage=f.sub;}
 
 }
-let paintMode=null,paintHandler=-1;
+let paintMode=null,paintHandler=-1,paintPass=false;
 function frame(ts){
  requestAnimationFrame(frame);
  const gap=last?ts-last:0,elapsed=frameDelta(last,ts);last=ts;
@@ -336,7 +336,7 @@ function frame(ts){
  if(isPlay()&&g.match&&observeFrame(budget,gap))view.setBudget(budget.level);
  view.draw(g,elapsed*(slow?.5:1)*(window.__qaslow??QASLOW),!isPlay()&&state!=='showcase',
   isPlay()&&g.match?previous:null,carry/STEP);
- if(++drawn%3===0||g.charge||g.mode!==paintMode||g.handler!==paintHandler){
+ if(++drawn%3===0||g.charge||g.mode!==paintMode||g.handler!==paintHandler||!!g.pass!==paintPass){paintPass=!!g.pass;
   paintMode=g.mode;paintHandler=g.handler;update();
  }
 }

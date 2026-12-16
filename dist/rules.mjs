@@ -80,7 +80,7 @@ function setupTip(g){
 // Round 18: a real jump ball. Set (~0.85 s): both centers square up in a crouch at the circle, the referee holds
 // the ball at chest height; toss straight up to ~3.6 m; both centers load and jump so their reach meets the ball
 // just after the apex; the winner tips it to a teammate on the wing; everyone else waits around the circle, then reacts.
-export const TIP={set:.85,y0:1.32,x0:-.3,apex:3.62,jumpLead:.36,tipAfter:.26,out:.5};
+export const TIP={set:.85,y0:1.32,x0:-.3,apex:2.94,jumpLead:.34,tipAfter:.16,out:.5}; // round 19: toss apex at the jumpers' reach (hand meets it at the peak)
 const TIP_V0=Math.sqrt(2*9.81*(TIP.apex-TIP.y0)),TIP_AT=TIP_V0/9.81+TIP.tipAfter; // toss speed, time of the tip after the toss
 export function tipPhase(t){const u=t.age-TIP.set;return u<0?'set':u<TIP_AT?'toss':u<TIP_AT+TIP.out?'tipped':'done';}
 function tipBall(t){
@@ -550,7 +550,7 @@ export function passTeammate(g,to){
  if(range<.48||range>15.5||p.jump>.065||p.finishFlow||p.moveShot||p.cross>.21)return false;
  const start=ballAt(g);p.pivotFake=null;
  const tight=passingWindow(g.players,g.team,from,to)<.35;
- g.pass={from,to,start,t:0,prep:.118,dur:clamp(range/14,.27,.82),kind:'team',loft:tight?.36:.20};
+ g.pass={from,to,start,t:0,prep:.118,dur:clamp(range/11,.3,.95),kind:'team',loft:clamp((tight?.42:.24)+range*.045,.24,.85)}; // round 19: slower, visibly arced passes (were 14 m/s, 20 cm loft)
  g.mode='team pass';g.finishIntent=null;g.crossIntent=null;
  p.passPose={age:0,prep:.118,to};
  if(g.team===1)g.match.kicks=(g.match.kicks??0)+1;
@@ -1021,7 +1021,7 @@ function rebound(g,dt,input){
    }
   }else finish(g,'OUT OF BOUNDS','The miss left the court. Run the next rep.');return;
  }
- const q={x:clamp(b.x+b.vx*.29,-6.65,6.65),z:clamp(b.z+b.vz*.29,-5.75,g.match?COURT_MIRROR+5.75:6.35)};
+ const q={x:clamp(b.x+b.vx*.29,-6.95,6.95),z:clamp(b.z+b.vz*.29,-6.02,g.match?COURT_MIRROR+6.02:6.35)}; // round 19: chase all the way to the baseline (was -5.75: balls under the basket were unreachable)
  const roles=g.match&&!g.match.deadRebound&&!b.passLoose?
   b.roles=reboundRoles(b.roles,g.players,q,g.time,g.user,actualTeam(b.shooter)):null;
  const rim=b.far?FAR_RIM:RIM;
@@ -1043,6 +1043,11 @@ function rebound(g,dt,input){
   .filter(u=>b.reboundAge>.035&&inCatchReach(u.p,b,{span:b.y<.62?.45:.68,top:u.reach-u.p.jump,low:0})
   &&(b.vy<.2||b.y<.52)&&(b.y>.60||Math.hypot(b.vx,b.vz)<4.1))
  .sort((a,c)=>(a.d-a.p.jump*.60)-(c.d-c.p.jump*.60));
+ // Round 19: a dead ball rolling along the baseline / under the glass is scooped by the nearest player within reach of it.
+ if(!reachable.length&&b.reboundAge>1.1&&b.y<.45&&Math.hypot(b.vx,b.vz)<1.6){
+  const n=g.players.map((p,i)=>({p,i,d:dist(p,b)})).filter(u=>u.d<1.05&&!u.p.finishFlow).sort((a,c)=>a.d-c.d)[0];
+  if(n)reachable.push(n);
+ }
  if(reachable.length){
   const best=reachable[0];
   const recovery=b.y<.70?'scoop':'rebound';
