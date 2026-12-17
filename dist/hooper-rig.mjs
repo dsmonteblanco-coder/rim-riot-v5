@@ -1,4 +1,4 @@
-import {finishGripTargets,gripTargets,solveGrip} from './tutorial-shot-grip.mjs';
+import {finishGripTargets,gripTargets,meetBallSurface,solveGrip} from './tutorial-shot-grip.mjs';
 // Round 3: Rim Riot v2 hooper rig (hooper.glb, jersey-fixed 93591f0e) driving v5 players.
 // Keeps the v5 athlete as a fallback until the model loads (and if it fails).
 import * as T from './vendor/three.module.min.js';
@@ -16,7 +16,7 @@ import {GUARD_TAKE, GUARD_REBUILD, guardRebuildClips, fitGuardCapture, chooseGua
 import { usesSprintClip } from './sprint-stride.mjs';
 import {applyPilotShell,stabilizeMercerTrims} from './player-pilot.mjs';
 import { COURT_MIRROR } from './ball-physics.mjs';
-import { gatherEntry } from './rules.mjs';
+import { gatherEntry,dribbleSample } from './rules.mjs';
 import { cradleBlend } from './ball-presentation.mjs';
 import { BALL_PATHS } from './ball-paths.mjs';
 import { RK_YAW, faceForward } from './rk-facing.mjs';
@@ -514,7 +514,9 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     const b=ballAt(g);
     if(b){
       const grip=(linkedFinish?finishGripTargets:gripTargets)(new T.Vector3(b.x,b.y,b.z),a.yaw,p.hand,gatherEntry(charge),charge.t/charge.look.target,charge.look.kind);
-      solveGrip(AR.sides.find(S=>S.sg===p.hand),grip.shoot,grip.shootPole,grip.shootWeight);
+      const lead=AR.sides.find(S=>S.sg===p.hand);
+      if(linkedFinish)meetBallSurface(lead,new T.Vector3(b.x,b.y,b.z),grip.shoot,grip.shootPole,grip.shootWeight);
+      else solveGrip(lead,grip.shoot,grip.shootPole,grip.shootWeight);
       solveGrip(AR.sides.find(S=>S.sg!==p.hand),grip.guide,grip.guidePole,grip.guideWeight+(grip.guidePeel??0));
     }
   }
@@ -530,6 +532,19 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
       const target=actual.clone().addScaledVector(side,shift);
       target.y-=shift*.45;
       solveGrip(guiding,target,side.clone().add(new T.Vector3(0,-.67,0)),.97*(1-ss(.12,.34,act.age))*ss(.006,.045,act.age));
+    }
+  }
+  const finishDribble=g.motionV6&&g.mode==='live'&&onBall&&!act&&!charge&&!p.controlCatch&&!p.pivotFake;
+  if(finishDribble&&AR&&typeof ballAt==='function'){
+    const b=ballAt(g),sample=dribbleSample(p,g.time);
+    if(b&&sample.grip>.08){
+      const lateral=new T.Vector3(Math.cos(a.yaw),0,-Math.sin(a.yaw));
+      const local=(b.x-a.drawX)*lateral.x+(b.z-a.drawZ)*lateral.z;
+      const owner=p.cross>.001&&Math.abs(local)>.07?Math.sign(local):p.hand;
+      const palm=new T.Vector3(b.x,b.y+BR-.007,b.z).addScaledVector(lateral,owner*.014);
+      const pole=lateral.multiplyScalar(owner*.85).add(new T.Vector3(0,-.62,0));
+      const weight=ss(.08,.72,sample.grip)*ss(.46,.63,b.y-p.jump);
+      meetBallSurface(AR.sides.find(S=>S.sg===owner),new T.Vector3(b.x,b.y,b.z),palm,pole,weight);
     }
   }
   // Apply the toe pivot after bone-rate limits; otherwise they unplant it.
@@ -1100,7 +1115,7 @@ function rimHang(h, a, p, act, dt) {
   if (h.hangW < .02) return;
   const far = (a.drawZ ?? 0) > COURT_MIRROR / 2, rz = far ? COURT_MIRROR + 5.25 : -5.25, dx = (a.drawX ?? 0), dz = (a.drawZ ?? 0) - rz, l = Math.hypot(dx, dz) || 1;
   h.model.updateMatrixWorld(true);
-  const S = A.sides[0].hd.getWorldPosition(_v).y > A.sides[1].hd.getWorldPosition(_v2).y ? A.sides[0] : A.sides[1];
+  const S = A.sides.find(S=>S.sg===act?.motionHand)??(A.sides[0].hd.getWorldPosition(_v).y > A.sides[1].hd.getWorldPosition(_v2).y ? A.sides[0] : A.sides[1]);
   S.mid ??= h.bones.find(o => o.name === 'mixamorig' + (S.sg > 0 ? 'Left' : 'Right') + 'HandMiddle1');
   const tgt = new T.Vector3(dx / l * .22, 3.05 + .03, rz + dz / l * .22).sub(palmOffset(S));
   const yaw = a.yaw ?? 0; ikArm(S, tgt, new T.Vector3(S.sg * Math.cos(yaw), .2, -S.sg * Math.sin(yaw)).normalize(), h.hangW);

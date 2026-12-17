@@ -21,6 +21,13 @@ export function launchBall(start,end,duration,opts){
  return {x:start.x,y:start.y,z:start.z,vx:(end.x-start.x)/t,
   vy:dy/t+.5*GRAVITY*t,vz:(end.z-start.z)/t,t:0,t0:t,scored:false,falls:0,...backspin(dx,dz)};
 }
+// Rim finishes carry the ball over the hoop before release, then drive it
+// down. The real rim and scoring solver still resolves the crossing.
+export function launchDunk(start,end){
+ const t=.085,dx=end.x-start.x,dz=end.z-start.z;
+ return {x:start.x,y:start.y,z:start.z,vx:dx/t,vy:(end.y-start.y)/t+.5*GRAVITY*t,
+  vz:dz/t,t:0,t0:t,scored:false,falls:0,wx:0,wy:0,wz:0};
+}
 // Round 13: a jumper leaves the hand with ~2.4 rev/s of backspin (axis = travel x up, so the top of the ball turns
 // back toward the shooter). Spin then trades with sliding at every contact (below).
 export const SHOT_SPIN=15;

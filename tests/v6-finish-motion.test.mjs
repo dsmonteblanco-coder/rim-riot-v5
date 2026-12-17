@@ -6,7 +6,7 @@ import {startReplay,stepReplay} from '../dist/finish-replay.mjs';
 import {ballAt,gatherEntry} from '../dist/rules.mjs';
 import {resetAthletePlayback} from '../dist/pose-playback.mjs';
 
-test('hand-to-ball contact survives layups and dunks in either hand without changing their flight',async()=>{
+test('hand-to-ball contact survives layups and dunks; layup flight stays unchanged',async()=>{
  const {a,poseAthlete}=await pilotRig('?qa&body=athlete');
  for(const kind of ['layup','dunk'])for(const hand of [-1,1])for(const hz of [30,60,120]){
   const baseline=startReplay(kind), rep=startReplay(kind);
@@ -34,7 +34,8 @@ test('hand-to-ball contact survives layups and dunks in either hand without chan
    if(clip&&p.finishFlow?.sample.landed)landed=true;
   }
   assert.ok(held>5&&follow&&landed);
-  assert.deepEqual(start,baselineStart);
+  if(kind==='layup')assert.deepEqual(start,baselineStart);
+  else assert.ok(g.events.includes('dunk release'),'dunk must descend into the rim, not launch a jumper');
   assert.deepEqual(g.score,[2,0]);
  }
 });

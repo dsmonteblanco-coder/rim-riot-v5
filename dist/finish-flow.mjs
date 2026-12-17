@@ -16,7 +16,7 @@ export function planFinish(p,look,rim){
  const along=p.vx*fx+p.vz*fz,across=p.vx*fz-p.vz*fx;
  const settle=Math.min(liftAt,(dunk?.19:lay?.29:.22),Math.max(.12,(d-.22)*1.2/(Math.abs(along)||1)));
  const gap=dunk?.33:lay?limit(d*.48,.44,1.04):d-.052;
- const carry=limit((d-gap-along*.5*settle)/(look.target-.5*settle),dunk?.145:lay?.18:.04,dunk?1.34:lay?1.75:.18);
+ const carry=limit((d-gap-along*.5*settle)/(look.target-.5*settle),dunk?.145:lay?.18:.04,dunk?2.72:lay?1.75:.18);
  const side=limit(across*(dunk?.055:lay?.17:.04),-.47,.47);
  return {x:p.x,z:p.z,vx:p.vx,vz:p.vz,face:p.face,yaw,
   ux:fx*carry+fz*side,uz:fz*carry-fx*side,

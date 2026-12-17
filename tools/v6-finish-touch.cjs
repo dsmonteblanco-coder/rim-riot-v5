@@ -1,0 +1,35 @@
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'/opt/codex/cua_node/lib/node_modules/playwright');
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_BIN||'/tmp/rrd-chromium',
+  args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader','--single-process']});
+ try{
+  const page=await browser.newPage({viewport:{width:874,height:342},hasTouch:true,isMobile:true,deviceScaleFactor:1});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const origin='http://rimriot.test';
+  await page.route(origin+'/**',route=>{
+   const name=new URL(route.request().url()).pathname.replace(/^\//,'')||'index.html';
+   return route.fulfill({path:path.resolve(__dirname,'../dist',name)});
+  });
+  await page.addInitScript(()=>{Math.random=()=>.45;});
+  for(const side of ['right','left']){
+   await page.goto(origin+'/?view=finish-practice&qa&qaslow=.35&side='+side,{waitUntil:'domcontentloaded'});
+   const dunk=page.getByRole('button',{name:'DUNK',exact:true});
+   await dunk.waitFor({state:'visible',timeout:30000});
+   await page.waitForFunction(()=>window.playNowQA?.snapshot().hands?.every(x=>x.world?.length===3),{},{timeout:30000});
+   await dunk.tap();
+   await page.waitForFunction(()=>window.playNowQA.game().charge?.look.kind==='dunk',{},{timeout:14000});
+   await page.waitForFunction(()=>{const g=window.playNowQA.game();return g.charge?.look.kind==='dunk'&&g.charge.t>.30;},{},{timeout:15000});
+   const hold=await page.evaluate(()=>{
+    const qa=window.playNowQA,g=qa.game(),s=qa.snapshot(),b=s.ball.w,h=s.hands.find(x=>x.side===g.players[0].hand).world;
+    return {roster:s.roster,gap:Math.hypot(...h.map((x,i)=>x-b[i])),ballVisible:s.ball.vis,triangles:s.triangles};
+   });
+   assert.equal(hold.roster,10);assert.ok(hold.ballVisible&&hold.triangles>0&&hold.gap>.06&&hold.gap<.19,JSON.stringify(hold));
+   await page.screenshot({path:'/tmp/rrd-'+side+'.png'});
+   await page.waitForFunction(()=>window.playNowQA.snapshot().events.includes('dunk release')&&window.playNowQA.snapshot().score[0]===2,{},{timeout:20000});
+   assert.deepEqual(errors,[]);
+   console.log('874×342 touch',side,hold,'dunk release through rim scored');
+  }
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -22,7 +22,7 @@ import {planFinish,finishSample} from './finish-flow.mjs';
 import {createMovingPullup,sampleMovingPullup} from './moving-pullup.mjs';
 import {bodyContact,defaultBounce,dribbleCycle,pickUp,sampleBounce,steerGuard,updateBounce} from './feel-physics.mjs';
 import {startBrake,brakeTick} from './drive-benchmark.mjs';
-import {launchBall,stepBall,stepFullCourtBall,COURT_MIRROR,shotAngle} from './ball-physics.mjs';
+import {launchBall,launchDunk,stepBall,stepFullCourtBall,COURT_MIRROR,shotAngle} from './ball-physics.mjs';
 export const RIM={x:0,y:3.05,z:-5.25};
 export const FAR_RIM={...RIM,z:COURT_MIRROR-RIM.z};
 const upper=p=>p.full?COURT_MIRROR+6.10:6.77;
@@ -375,7 +375,14 @@ export const CROSS_TIME=.34;
 const CROSS_FLOOR=.148;
 export const crossProgress=p=>clamp(1-p.cross/(p.crossDur||CROSS_TIME),0,1);
 const cdur=p=>p?.crossDur||CROSS_TIME;
-export const airFinishAvailable=g=>g.mode==='live'&&g.team===0&&dist(g.players[g.handler],RIM)<=2.2;
+export const airFinishAvailable=g=>g.mode==='live'&&g.team===0&&dist(g.players[g.handler],RIM)<=2.2+1e-8;
+export function finishKind(g,look=readShot(g)){
+ const p=g.players[g.handler],dx=RIM.x-p.x,dz=RIM.z-p.z;
+ const toward=(dx*p.vx+dz*p.vz)/Math.max(.1,look.range);
+ const driving=look.range>=.28&&look.range<=1.62&&toward>=1.30&&look.contest<.38;
+ const standing=look.range>=.34&&look.range<=.86&&len(p)<=.90&&look.contest<.19;
+ return driving||standing?'dunk':'layup';
+}
 function commitFinish(g){
  if(!airFinishAvailable(g)||g.charge)return false;
  shootingDown(g,'finish');if(!g.charge)return false;
@@ -384,7 +391,7 @@ function commitFinish(g){
 export function driveFinish(g){
  if(g.mode!=='live'||g.team!==0||g.charge)return false;
  const p=g.players[g.handler],range=dist(p,RIM), toward=((RIM.x-p.x)*p.vx+(RIM.z-p.z)*p.vz)/(range||1);
- if(range<=2.2&&p.cross<=.09)return commitFinish(g);
+ if(airFinishAvailable(g)&&p.cross<=.09)return commitFinish(g);
  // Queue one contextual input only while actually approaching the lane.
  if((range<=2.2||toward>1.2&&range<=3.05)&&(!g.finishIntent||g.finishIntent.i!==g.handler)){
   g.finishIntent={i:g.handler,until:g.time+.28};
@@ -458,9 +465,12 @@ export function shootingDown(g,intent="auto"){
  const poseStart=p.controlCatch||p.pivotFake?ballAt(g):footBall(g,p), sourceLocal=toLocal(p,poseStart),look=readShot(g,i);
  const bounce=p.bounce??{time:g.time,cycle:restCycle};
  const dribble={sourceLocal,oldY:poseStart.y,bounce:{...bounce},cross:p.cross,crossPlan:p.cross>0?p.crossPlan:null,held:!!(p.controlCatch||p.pivotFake)};
+ if(intent==='finish'&&g.motionV6){
+   look.kind=finishKind(g,look);look.target=look.kind==='dunk'?.50:.51;
+ }
  if(intent==='jumper'&&(look.kind==='layup'||look.kind==='dunk')){look.kind='jumper';look.target=.66;}
  let pull=null;
- const speed=len(p), canPull=!g.drill?.legacy&&look.range>=2.20&&(speed>1.55||(speed>.40&&p.brake?.age<.168));
+ const speed=len(p), canPull=!(g.motionV6&&intent==='finish')&&!g.drill?.legacy&&look.range>=2.20&&(speed>1.55||(speed>.40&&p.brake?.age<.168));
  if(canPull){
   const plan=createMovingPullup({vx:p.vx,vz:p.vz,face:p.face}), lands=sampleMovingPullup(plan,plan.plantAt);
   const d=Math.max(.001,speed);
@@ -536,14 +546,16 @@ export function shootingUp(g){
  const miss=.24+g.rng()*.080+(isForced?.066:0);
  const end={x:made?0:direction*miss,y:RIM.y,z:RIM.z+(made?0:.085)};
  const kind=c.look.kind, dunk=kind==='dunk'&&start.y>=RIM.y+.08&&Math.hypot(start.x-end.x,start.z-end.z)<2.8;
+ const flush=!!(g.motionV6&&dunk&&start.y>=RIM.y+.14&&Math.hypot(start.x-RIM.x,start.z-RIM.z)<=.21);
  const jumper=kind!=='layup'&&kind!=='dunk';
- const body=launchBall(start,end,dunk?.24:clamp(.59+look.range*.049,.63,1.09),jumper?{deg:shotAngle(Math.hypot(end.x-start.x,end.z-start.z),(end.y??3.05)-start.y)}:null);
- const dur=jumper?body.t0:dunk?.24:clamp(.59+look.range*.049,.63,1.09);
- g.flight={i,t:0,dur,start,end,motionLinked:!!(g.motionV6&&(c.linkedGather||c.linkedFinish)),made:false,look,green,body,contact:false,scoredAt:null};
+ const body=flush?launchDunk(start,end):launchBall(start,end,dunk?.24:clamp(.59+look.range*.049,.63,1.09),jumper?{deg:shotAngle(Math.hypot(end.x-start.x,end.z-start.z),(end.y??3.05)-start.y)}:null);
+ const dur=flush||jumper?body.t0:dunk?.24:clamp(.59+look.range*.049,.63,1.09);
+ g.flight={i,t:0,dur,start,end,motionLinked:!!(g.motionV6&&(c.linkedGather||c.linkedFinish)),made:false,look:{...look,kind},green,body,dunk:flush,contact:false,scoredAt:null};
  if(!p.finishFlow&&!c.pull&&p.jump<=.015){p.jump=.001;p.vy=2.37;}
  p.action={kind,age:0,released:true,releaseTime:c.t,motionHand:c.linkedFinish?p.hand:null};p.follow=.51;g.mode='shot';g.charge=null;
  if(dunk&&p.jump>.25)p.hang=.3;
  g.events.push('shot');
+ if(flush)g.events.push('dunk release');
 
  const finish=kind==='layup'||kind==='dunk';
  if(!g.match?.pendingFoul)say(g,isForced?'REBOUND DRILL':finish?(kind==='dunk'?'DUNK ATTEMPT':'LAYUP ATTEMPT'):green?'GREEN RELEASE':releaseError<0?'EARLY':'LATE',
@@ -747,7 +759,8 @@ function footBall(g,p){
   const y=1.05+u*(kind==='dunk'?1.28:kind==='layup'?1.12:1.02)+p.jump+(.05*(p.jersey===1||p.jersey===6));
   const x=p.x+Math.cos(p.face)*side+Math.sin(p.face)*front,z=p.z-Math.sin(p.face)*side+Math.cos(p.face)*front;
   const reach=dunk?E(clamp((1.24-dist(p,RIM))/.55,0,1))*E(clamp((u-.53)/.47,0,1))*.83:0;
-  const pose={x:mix(x,RIM.x+side*.10,reach),y,z:mix(z,RIM.z+.032,reach)};
+  const towardRim=c.linkedFinish&&dunk?E(clamp((u-.64)/.36,0,1))*E(clamp((.89-dist(p,RIM))/.34,0,1)):0;
+  const pose={x:mix(x,RIM.x+side*.10,Math.max(reach,towardRim)),y,z:mix(z,RIM.z+.032,Math.max(reach,towardRim))};
   if(c.t===0&&c.poseStart)return c.poseStart;
   if(c.dribble){
    const prev=c.dribble,age=c.t;
@@ -779,7 +792,10 @@ function footBall(g,p){
  const out=mix(plan?.side??p.hand*mix(.365,.309,fast),p.hand*mix(.365,.309,fast),plan?lateral:1)-p.hand*.2*hm;
  const normal=.26+fast*.12+(1-s.grip)*(.075+fast*.108);
  const forward=plan?mix(plan.front,normal,E(u))+(MOVES[p.crossKind]?.fwd??.095)*Math.sin(Math.PI*u)**2:normal;
- return {x:p.x+Math.cos(p.face)*out+Math.sin(p.face)*forward,y:s.y,z:p.z-Math.sin(p.face)*out+Math.cos(p.face)*forward};
+ // Only the gripped top of the dribble is raised into reachable hand
+ // space. Once released, the unmodified bounce still reaches the floor.
+ const handHeight=g.motionV6?E(clamp((s.grip-.42)/.56,0,1))*E(clamp((s.y-.57)/.35,0,1))*Math.max(0,1.08-s.y):0;
+ return {x:p.x+Math.cos(p.face)*out+Math.sin(p.face)*forward,y:s.y+handHeight,z:p.z-Math.sin(p.face)*out+Math.cos(p.face)*forward};
 }
 export function ballAt(g){
  if(g.match?.freeThrows)return freeThrowBall(g,g.match.freeThrows);

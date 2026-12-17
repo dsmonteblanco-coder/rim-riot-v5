@@ -63,6 +63,18 @@ export function solveGrip(limb,knuckle,outward,weight){
  return true;
 }
 
+// If reach limits stop a palm short on the far side, the closest
+// playable grip is on the shoulder-facing surface, never inside the ball.
+export function meetBallSurface(limb,ball,target,pole,weight){
+ if(!solveGrip(limb,target,pole,weight)||weight<.91)return;
+ const now=pos(limb.mid);
+ const d=now.distanceToSquared(ball);
+ if(d>=.095**2&&d<=.155**2)return;
+ const radial=pos(limb.sh).sub(ball).normalize();
+ if(radial.lengthSq()<.01)return;
+ solveGrip(limb,ball.clone().addScaledVector(radial,.115),pole,weight);
+}
+
 // Finishes use a different grip from a jump shot: support the layup below
 // the ball; roll the dunk palm toward the top as the arm extends to the rim.
 export function finishGripTargets(ball,yaw,hand,gather,shotU,kind){

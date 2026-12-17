@@ -88,3 +88,15 @@ test('wide 2.56:1 iPhone frame clears the hand/foot samples measured from the La
  assert.equal(obscured(subjects,rects,target),0,JSON.stringify(target));
  assert.ok(hoop.every(q=>q.x+target.x>.04&&q.x+target.x<.96&&q.y+target.y>.065));
 });
+
+test('the contact-finishing rim and ball clear a phone scoreboard and the player cue',()=>{
+ const overlay=[{l:.33,r:.68,t:.04,b:.25},{l:.40,r:.66,t:.275,b:.37},{l:.81,r:.98,t:.61,b:.92}];
+ const rim={x:.635,y:.21,rx:.016,ry:.022,weight:2.8,rim:true};
+ const ball={x:.61,y:.34,rx:.010,ry:.025,weight:1.25};
+ const player={x:.60,y:.48,rx:.022,ry:.028,weight:1};
+ const shift=courtReadableTarget([rim,ball,player],[rim],overlay,{x:0,y:0});
+ for(const a of [rim,ball]){
+  const x=a.x+shift.x,y=a.y+shift.y;
+  assert.ok(!overlay.some(b=>x+a.rx>b.l&&x-a.rx<b.r&&y+a.ry>b.t&&y-a.ry<b.b),JSON.stringify({a,shift}));
+ }
+});
