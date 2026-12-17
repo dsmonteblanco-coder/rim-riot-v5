@@ -1,6 +1,6 @@
 import {courtReadableTarget,followCourtReadable} from './court-readable.mjs';
 import {resetAthletePlayback} from './pose-playback.mjs';
-import {spinFromTravel,netImpulse,updateNet} from './ball-presentation.mjs';
+import {spinFromTravel,bodySpinStep,netImpulse,updateNet} from './ball-presentation.mjs';
 import {burningOwner} from './on-fire.mjs';
 import {ballFlames} from './ball-flames.mjs';
 import {cameraDisc,followBroadcast,cameraEye,broadcastFov} from './broadcast-camera.mjs';
@@ -8,7 +8,7 @@ import {steadyCamera} from './steady-camera.mjs';
 import {batchArena} from './arena-batches.mjs';
 import {presentFrame} from './frame-flow.mjs';
 import {broadcastFocus} from './transition-play.mjs';
-import {COURT_MIRROR} from './ball-physics.mjs';
+import {COURT_MIRROR,BALL_RADIUS,RIM_CENTERLINE,RIM_WIRE} from './ball-physics.mjs';
 import {startReplay,stepReplay} from './finish-replay.mjs';
 import {makeCrowdCards,floorSheen} from './arena-finish.mjs';
 import {arenaEnvironment} from './arena-env.mjs';
@@ -124,7 +124,7 @@ function addHoop(world){
  box(world,pad,0,2.935,-5.68,1.9,.07,.09); // bottom board pad
  box(world,orange,0,3.03,-5.6,.26,.09,.12);  // breakaway flange / spring housing
  box(world,orange,0,3.05,-5.5,.06,.025,.12);
- const rim=mesh(new T.TorusGeometry(.229,.017,8,40),orange,world);rim.rotation.x=-Math.PI/2;rim.position.set(0,3.05,-5.25);rim.name='rim';
+ const rim=mesh(new T.TorusGeometry(RIM_CENTERLINE,RIM_WIRE,8,48),orange,world);rim.rotation.x=-Math.PI/2;rim.position.set(0,3.05,-5.25);rim.name='rim';
  const nodes=[],uv=[],idx=[],R=5,C=13;
  for(let j=0;j<R;j++)for(let i=0;i<C;i++){const a=i/(C-1)*Math.PI*2,r=mix(.226,.13,Math.pow(j/(R-1),.85));nodes.push(Math.cos(a)*r,-j*.108,Math.sin(a)*r);uv.push(i/(C-1),1-j/(R-1));}
  for(let j=0;j<R-1;j++)for(let i=0;i<C-1;i++){const a=j*C+i,b=a+C;idx.push(a,b,a+1,a+1,b,b+1);}
@@ -216,7 +216,7 @@ function makeBall(world){
   c.strokeStyle='#372016';c.lineWidth=6.8;for(const x of [0,128,256,384,512]){c.beginPath();c.moveTo(x,0);c.bezierCurveTo(x+50,61,x-50,187,x,256);c.stroke();}
   c.beginPath();c.moveTo(0,128);c.lineTo(512,128);c.stroke();
  }),roughness:.62});
- return mesh(new T.SphereGeometry(.12,20,14),mat,world); // round 18: size-7 ball radius
+ return mesh(new T.SphereGeometry(BALL_RADIUS,20,14),mat,world); // round 18: size-7 ball radius
 }
 export function createScene(canvas){
  const touch=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0;
@@ -257,6 +257,7 @@ export function createScene(canvas){
    c.fillStyle=fill;c.fillRect(0,0,48,48);
   })}),scene);
  ballShadow.rotation.x=-Math.PI/2;
+ const spinAxis=V(),spinDelta=new T.Quaternion(),physicalSpin={x:0,y:0,z:0};
  let renderedBall=null;const ballCarry={x:0,y:0,z:0,w:0};
  const marker=mesh(new T.RingGeometry(.29,.36,28),new T.MeshBasicMaterial({color:'#a8ff78',transparent:true,opacity:.90,side:T.DoubleSide}),scene);marker.rotation.x=-Math.PI/2;
  const roller=mesh(new T.RingGeometry(.28,.33,24),new T.MeshBasicMaterial({color:'#7ce2f5',transparent:true,opacity:.74,side:T.DoubleSide}),scene);roller.rotation.x=-Math.PI/2;
@@ -279,7 +280,7 @@ export function createScene(canvas){
   renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w<h?72:51;camera.updateProjectionMatrix();needsResize=true;
  }
  new ResizeObserver(resize).observe(canvas);resize();
- function resetBallBlend(){renderedBall=null;ballCarry.x=ballCarry.y=ballCarry.z=ballCarry.w=0;}
+ function resetBallBlend(){renderedBall=null;ballCarry.x=ballCarry.y=ballCarry.z=ballCarry.w=0;ball.quaternion.identity();}
  function reset(){resetBallBlend();sightOffset={x:0,y:0};lastSight=null;focusZ=null;leadZ=0;broadcast=null;for(const h of humans)resetAthletePlayback(h);needsResize=true;}
  function draw(g,dt,paused,prior=null,alpha=1){
   if(paused&&!needsResize&&!hoop.crowdChanged&&lastDraw===g)return;needsResize=false;hoop.crowdChanged=false;lastDraw=g;
@@ -342,22 +343,23 @@ export function createScene(canvas){
    // Round 9c: draw the ball in the hands (hooper-rig ballOverride); blend out over ~.1 s after release/pass.
    let ov=null;for(let i=0;i<10;i++)if(humans[i].ballOverride){ov=humans[i].ballOverride;break;}
    const bc=ballCarry;
-   if(g.motionV6&&(g.charge?.linkedGather||g.charge?.linkedFinish||g.flight?.motionLinked)){bc.w=bc.x=bc.y=bc.z=0;ball.position.set(b.x,b.y,b.z);}
+   if(g.motionV6&&(g.charge?.linkedGather||g.charge?.linkedFinish||g.charge?.linkedJumper||g.flight?.motionLinked)){bc.w=bc.x=bc.y=bc.z=0;ball.position.set(b.x,b.y,b.z);}
    else if(ov){bc.w=Math.min(1,bc.w+dt/.1);const x=mix(b.x+bc.x,ov.x,bc.w),y=mix(b.y+bc.y,ov.y,bc.w),z=mix(b.z+bc.z,ov.z,bc.w);bc.x=x-b.x;bc.y=y-b.y;bc.z=z-b.z;ball.position.set(x,y,z);}
    else{
     // round 18: the frame the hands let go, carry on from where the ball was drawn (plus its launch velocity), so a
     // shot that starts from the drawn hand position has no offset to bleed off and nothing pops
     if(bc.w>0&&renderedBall){const fb=(g.flight??g.match?.freeThrows?.flight)?.body,ddt=Math.min(dt,.05);bc.x=renderedBall.x+(fb?fb.vx*ddt:0)-b.x;bc.y=renderedBall.y+(fb?fb.vy*ddt:0)-b.y;bc.z=renderedBall.z+(fb?fb.vz*ddt:0)-b.z;}
-    bc.w=0;const k=Math.exp(-dt/.09);bc.x*=k;bc.y*=k;bc.z*=k;ball.position.set(b.x+bc.x,Math.max(.12,b.y+bc.y),b.z+bc.z);}
+    bc.w=0;const k=Math.exp(-dt/.09);bc.x*=k;bc.y*=k;bc.z*=k;ball.position.set(b.x+bc.x,Math.max(BALL_RADIUS,b.y+bc.y),b.z+bc.z);}
   }
  const motionShot=g.flight??g.match?.freeThrows?.flight;
  const hotOwner=burningOwner(g,showcase),hot=hotOwner!==null;
  ball.material.emissive.setHex(hot?0xff4b09:0);
  ball.material.emissiveIntensity=hot?.47+.09*Math.sin(g.time*18):0;
- const spin=spinFromTravel(cut||sample?.cut?null:renderedBall,ball.position,dt,!!motionShot);
- const body=motionShot?.body??(g.loose&&g.loose.wx!=null?g.loose:null); // round 15: loose balls show their real spin too
- if(body&&body.wx!=null){ball.rotation.x+=body.wx*Math.min(dt,.05);ball.rotation.z+=body.wz*Math.min(dt,.05);} // round 13: show the real backspin
- else{ball.rotation.x+=spin.x;ball.rotation.z+=spin.z;}
+ const body=motionShot?.body??g.loose;
+ const spin=bodySpinStep(body,dt,physicalSpin)??spinFromTravel(cut||sample?.cut?null:renderedBall,ball.position,dt,!!motionShot);
+ spinAxis.set(spin.x,spin.y,spin.z);
+ const angle=spinAxis.length();
+ if(angle>1e-6)ball.quaternion.premultiply(spinDelta.setFromAxisAngle(spinAxis.multiplyScalar(1/angle),angle)).normalize();
  renderedBall=ball.visible?{x:ball.position.x,y:ball.position.y,z:ball.position.z}:null;
  ballShadow.visible=ball.visible&&Math.abs(ball.position.x)<7.45;
  if(ballShadow.visible){

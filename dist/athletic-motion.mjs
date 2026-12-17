@@ -7,9 +7,9 @@ const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x));
 
 export function gaitIntent(speed,alignment,cover,prior){
  if(!cover||speed>(prior==='run'?2.47:2.94))return speed>.58?'run':cover?'stance':'idle';
- if(speed<.43)return 'stance';
- if(alignment<-.67)return 'back';
- if(Math.abs(alignment)<.64)return 'slide';
+ if(speed<(prior==='stance'?.51:.40))return 'stance';
+ if(alignment<(prior==='back'?-.59:-.70))return 'back';
+ if(Math.abs(alignment)<(prior==='slide'?.71:.60))return 'slide';
  return 'close';
 }
 
@@ -51,7 +51,7 @@ export function athleticSteer(p,tx,tz,dt,aim,cover=false){
  // Round 20a: no spin on a reversal. A direction change over ~120 deg first holds the hips (backpedal / retreat
  // for ~0.4 s, as a pro plants and pushes back), then opens up at a capped rate. Shortest angle via wrap().
  const off=Math.abs(wrap((want>.4?Math.atan2(tx,tz):face)-p.face)); // the stick's direction, not the braking velocity
- if((p.ctl||p.prof)&&off>2.1&&now>.25)p.revT=(p.revT||0)+dt;else if(off<1.2)p.revT=0;
+ if((p.ctl||p.prof)&&off>2.1&&now>.25&&!(cover&&watch!==null&&p.gait!=='run'))p.revT=(p.revT||0)+dt;else if(off<1.2||cover&&p.gait!=='run')p.revT=0;
  if(p.revT>0&&p.revT<.42)face=p.face;
  const turnSpeed=p.gait==='run'?lerp(9,6.8,unit(now/5)):12.8,cap=(p.revT>0?5.2:8.6)*dt;
  p.face+=bound(wrap(face-p.face)*(1-Math.exp(-turnSpeed*dt)),-cap,cap);
@@ -165,12 +165,12 @@ function advance(state,p,dt){
   a.replant=true;
   a.from={...f};a.t=0;a.dur=.067;a.x=f.x;a.z=f.z;
  }
- const tempo=styleAt.guard?1:bound((a.dur-a.t)/Math.max(.016,leftRoom),1,1.85);
+ const tempo=styleAt.guard?1:bound((a.dur-a.t)/Math.max(.016,leftRoom),1,p.groundedClip?1.28:1.85);
  a.t+=dt*tempo;
  const u=unit(a.t/a.dur);
  // Short acceleration and braking ramps preserve a low sweep rather than
  // flinging the heel through mid-stride after two long endpoint holds.
- const ramp=.15,travel=u<ramp?u*u/(2*ramp):u>1-ramp?1-ramp-(1-u)**2/(2*ramp):u-ramp*.5;
+ const ramp=p.groundedClip?.18:.15,travel=u<ramp?u*u/(2*ramp):u>1-ramp?1-ramp-(1-u)**2/(2*ramp):u-ramp*.5;
  const w=lerp(blend(u),travel/(1-ramp),styleAt.run);
  const left=Math.max(0,a.dur-a.t)/tempo;
  // Aim for the facing the athlete can actually reach by touchdown.

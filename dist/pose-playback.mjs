@@ -55,7 +55,7 @@ export function resetAthletePlayback(a){
  }
  h.model?.updateMatrixWorld(true);
  for(const take of Object.values(h.actions))take.reset().setEffectiveWeight(1).setEffectiveTimeScale(1);
- h.current=h.poseBlend=h.inert=h.shot=h.fl=h.fx=null;
+ h.current=h.poseBlend=h.inert=h.shot=h.fl=h.fx=h.courtFeet=h.groundHip=null;
  h.gait='idle';h.hangW=h.reachW=h.back=h.sliding=h.turn=0;
  h.pyaw=h.crossPullSource=h.crossPullPlan=h.pullSupport=h.recoveredShot=h.rebuildPlant=h.cradle=h.cradleClip=h.dsg=h.dribTop=null;
  h.moveHandGrace=h.pullRecover=h.backV=h.gph=h.landT=h.slideV=h.tipW=0;

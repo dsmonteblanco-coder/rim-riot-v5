@@ -6,8 +6,8 @@
 .coverage button[aria-pressed=true]{background:#1a4c42;border-color:var(--green);color:var(--green)}#miss{display:flex;align-items:center;gap:6px;margin:0 0 10px;font-size:13px;color:#e9f1f0;min-height:31px}
 #miss input{width:19px;height:19px;accent-color:#95ea7f}
 .lab-actions button:disabled{opacity:.74;filter:saturate(.62)}.lab-actions .aux b{font-size:clamp(9px,2.65vh,13px)}
-.top button{min-height:44px}.call{top:23%}
-@media(orientation:portrait){.lab-actions .aux{height:clamp(44px,12vw,58px)}.lab-actions .shot{height:clamp(63px,18vw,95px)}.lab-actions{gap:4px}.stick{width:clamp(70px,20vw,102px);left:var(--safe-l)}.sheet h1{font-size:clamp(44px,14vw,75px)}.call{top:23%}.overlay{background:linear-gradient(0deg,#070f1afa 0%,#0c1724d9 53%,#111b2523 100%);align-items:end}.sheet{margin:0 0 25px}.coverage button{min-height:44px}}
+.top button{min-height:44px}
+@media(orientation:portrait){.lab-actions .aux{height:clamp(44px,12vw,58px)}.lab-actions .shot{height:clamp(63px,18vw,95px)}.lab-actions{gap:4px}.stick{width:clamp(70px,20vw,102px);left:var(--safe-l)}.sheet h1{font-size:clamp(44px,14vw,75px)}.overlay{background:linear-gradient(0deg,#070f1afa 0%,#0c1724d9 53%,#111b2523 100%);align-items:end}.sheet{margin:0 0 25px}.coverage button{min-height:44px}}
 
 /* Compact thumb lanes with the primary button fixed low and right. */
 .lab-actions{
@@ -41,18 +41,17 @@
 .model-tools strong{display:block;font-size:13px;letter-spacing:.08em;color:#e0fff1}.model-tools span{display:block;font-size:12px;color:#b1dacd;margin:2px 0 7px}
 .model-buttons{display:flex;flex-wrap:wrap;gap:5px}.model-buttons button{background:#263a4e;border:1px solid #68958e8a;border-radius:6px;padding:5px 9px;min-height:44px;color:#e2faf3;font-size:12px;font-weight:750}
 .model-buttons button[aria-pressed=true]{background:#295146;border-color:#82dfb8;color:#dafff0}
-#game:has(.model-tools:not([hidden])) .keyhelp,#game:has(.model-tools:not([hidden])) .status,#game:has(.model-tools:not([hidden])) .score{display:none} 
+#game:has(.model-tools:not([hidden])) .score{display:none}
 
-.bench-start{margin:0 0 10px}.bench-ticker{position:absolute;z-index:3;left:50%;bottom:calc(var(--safe-b) + 22px);transform:translateX(-50%);text-align:center;background:#181625ee;color:#ffe7c2;padding:8px 14px;border-radius:6px;border:1px solid #e48f71aa;pointer-events:none}.bench-ticker span{display:block;font-size:9px;font-weight:850;letter-spacing:.12em}.bench-ticker b{display:block;font-size:16px;margin-top:3px}
+.bench-start{margin:0 0 10px}
 @media(orientation:landscape)and(max-height:430px){.sheet h1{font-size:clamp(34px,11vh,54px);margin:3px 0 5px}.bench-start{margin-bottom:5px}.coverage{margin-bottom:3px}.coverage button{min-height:32px}#miss{font-size:11px;min-height:24px;margin-bottom:5px}}
 
-.movie .keyhelp{display:none}.movie .call{top:17%}.movie .status{font-size:11px}
+
 
 @media (orientation:landscape) and (max-height:470px){
  .model-tools{left:auto;right:var(--safe-r);max-width:min(290px,39vw);padding:7px 8px}
  .model-buttons{gap:3px}.model-buttons button{font-size:11px;padding:2px 6px;min-height:44px}
 }
-@media (orientation:portrait){.keyhelp{display:none}}
 #finish{grid-area:finish;color:#ffe7a9;border-color:#e7aa5e;background:#44301bdf}
 #dribbleMove{grid-area:dribble;color:#d9ddff;border-color:#8587c3;background:#262b49e8}
 #steal{grid-area:steal;color:#ffe3cc;border-color:#f29b77;background:#502a29df}
@@ -76,11 +75,8 @@
 .score .team.clay:after{inset:3px 0 3px auto;border-radius:2px 0 0 2px;background:#ff9b7e}
 #game[data-possession="volt"] .score .teal:after,#game[data-possession="forge"] .score .clay:after{opacity:1}
 .score .team small{z-index:2;border:1px solid #4d5e6e;border-top:0}
-.status{font-variant-numeric:tabular-nums;border:1px solid #7891a547}
 
-/* Lay out the player cue after the scoreboard, not at a fixed y position.
-   Foul badges hang below the score's border; reserve their space as well. */
-.broadcast-hud{position:absolute;inset:var(--safe-t) var(--safe-r) auto var(--safe-l);z-index:2;display:grid;justify-items:center;row-gap:4px;pointer-events:none}
-.broadcast-hud>.score,.broadcast-hud>.status{position:relative}
-.broadcast-hud:has(.score small:not([hidden])){row-gap:20px}
+/* One broadcast score bug; no action feed above the court. */
+.broadcast-hud{position:absolute;inset:var(--safe-t) var(--safe-r) auto var(--safe-l);z-index:2;display:grid;justify-items:center;pointer-events:none}
+.broadcast-hud>.score{position:relative}
 @media (orientation:portrait){.broadcast-hud>.score{justify-self:start}}

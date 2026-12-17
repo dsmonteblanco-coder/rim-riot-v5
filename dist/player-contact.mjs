@@ -83,7 +83,9 @@ export function solvePlayerContacts(players,dt,far,on=-1){
 // left beyond a 2 cm skin, mass-weighted, so drivers can't clip through a chest and a crowd under the rim can't
 // merge into one blob. Positional only (no velocity kick), so it adds no jitter; runs every tick at any frame rate.
 export function hardSeparate(players,far){
- for(let it=0;it<3;it++){
+ // A single pair is cheap; a pile can require several passes because
+ // each correction can load a neighbor. Stop immediately on clean lanes.
+ for(let it=0;it<18;it++){
   let moved=false;
   for(let i=0;i<players.length;i++)for(let j=i+1;j<players.length;j++){
    const a=players[i],b=players[j],height=Math.abs((a.jump??0)-(b.jump??0));
@@ -91,7 +93,7 @@ export function hardSeparate(players,far){
    const x=b.x-a.x,z=b.z-a.z,ds=x*x+z*z;if(ds>.64)continue;
    const d=Math.sqrt(ds),nx=d>1e-4?x/d:((i+j)&1?1:0),nz=d>1e-4?z/d:(nx?0:1);
    const radius=(supportRadius(a,nx,nz)+supportRadius(b,nx,nz))*(1-.36*height);
-   const over=radius-.02-d;if(over<=0)continue;
+   const over=radius-.0198-d;if(over<=.00015)continue;
    const ma=mass(a),mb=mass(b),aw=mb/(ma+mb),bw=1-aw;
    const roomA=normalRoom(a,-nx,-nz,far),roomB=normalRoom(b,nx,nz,far);
    let dA=Math.min(roomA,over*aw),dB=Math.min(roomB,over*bw);

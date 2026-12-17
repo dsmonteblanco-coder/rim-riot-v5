@@ -18,16 +18,29 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'/opt/codex/cua_node/lib
    const dunk=page.getByRole('button',{name:'DUNK',exact:true});
    await dunk.waitFor({state:'visible',timeout:30000});
    await page.waitForFunction(()=>window.playNowQA?.snapshot().hands?.every(x=>x.world?.length===3),{},{timeout:30000});
+   await page.evaluate(()=>{
+    window.__finishSamples=[];
+    const collect=()=>{
+     const qa=window.playNowQA,g=qa.game();
+     if(g.charge?.look.kind==='dunk'&&g.charge.t>.265){
+      const s=qa.snapshot(),b=s.ball.w,h=s.hands?.find(x=>x.side===g.players[0].hand)?.world;
+      if(h)window.__finishSamples.push({
+       t:g.charge.t,roster:s.roster,gap:Math.hypot(...h.map((x,i)=>x-b[i])),ballVisible:s.ball.vis,triangles:s.triangles
+      });
+     }
+     if(!g.events.includes('make'))requestAnimationFrame(collect);
+    };
+    requestAnimationFrame(collect);
+   });
    await dunk.tap();
    await page.waitForFunction(()=>window.playNowQA.game().charge?.look.kind==='dunk',{},{timeout:14000});
-   await page.waitForFunction(()=>{const g=window.playNowQA.game();return g.charge?.look.kind==='dunk'&&g.charge.t>.30;},{},{timeout:15000});
-   const hold=await page.evaluate(()=>{
-    const qa=window.playNowQA,g=qa.game(),s=qa.snapshot(),b=s.ball.w,h=s.hands.find(x=>x.side===g.players[0].hand).world;
-    return {roster:s.roster,gap:Math.hypot(...h.map((x,i)=>x-b[i])),ballVisible:s.ball.vis,triangles:s.triangles};
-   });
-   assert.equal(hold.roster,10);assert.ok(hold.ballVisible&&hold.triangles>0&&hold.gap>.06&&hold.gap<.19,JSON.stringify(hold));
-   await page.screenshot({path:'/tmp/rrd-'+side+'.png'});
-   await page.waitForFunction(()=>window.playNowQA.snapshot().events.includes('dunk release')&&window.playNowQA.snapshot().score[0]===2,{},{timeout:20000});
+   await page.waitForFunction(()=>window.playNowQA.snapshot().events.includes('dunk release')&&window.playNowQA.snapshot().score[0]===2,{},{timeout:25000});
+   const samples=await page.evaluate(()=>window.__finishSamples);
+   assert.ok(samples.length>=4,'expected consecutive contact frames');
+   for(const hold of samples){
+    assert.equal(hold.roster,10);assert.ok(hold.ballVisible&&hold.triangles>0&&hold.gap>.07&&hold.gap<.20,JSON.stringify(hold));
+   }
+   const gaps=samples.map(s=>s.gap),hold={minGap:Math.min(...gaps),maxGap:Math.max(...gaps),samples:samples.length};
    assert.deepEqual(errors,[]);
    console.log('874×342 touch',side,hold,'dunk release through rim scored');
   }

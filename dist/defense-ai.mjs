@@ -56,12 +56,13 @@ export function offBallMove(state, i, spot, rim, time) {
   const u = time - s.start;
   if (s.kind === 'vcut') {
     // sell 1.5 m toward the rim, then pop back out to the spot
-    const k = u < .75 ? u / .75 : u < 1.5 ? 1 - (u - .75) / .75 : 0;
+    const k = u < 1.5 ? Math.sin(Math.PI * u / 1.5) ** 2 : 0;
     const rx = rim.x - spot.x, rz = rim.z - spot.z, n = Math.hypot(rx, rz) || 1;
     return { x: spot.x + rx / n * 1.5 * k, z: spot.z + rz / n * 1.5 * k };
   }
   if (s.kind === 'relocate') {
-    const k = Math.min(1, u / 1.1);
+    const arrive=clip(u/1.28,0,1),reset=clip((s.until-time)/.96,0,1);
+    const k=arrive*arrive*(3-2*arrive)*reset*reset*(3-2*reset);
     const rx = rim.x - spot.x, rz = rim.z - spot.z, n = Math.hypot(rx, rz) || 1;
     // slide along the arc (perpendicular to the rim direction)
     return { x: clip(spot.x + (-rz / n) * 1.4 * s.side * k, -6.6, 6.6), z: spot.z + (rx / n) * 1.4 * s.side * k };
@@ -86,4 +87,45 @@ export function getBack(p, dest, ball, rimZ, onBall) {
   // seek + slide keeps him in front, so a real cut can still win the shoulder.
   const away = Math.hypot(p.x - ball.x, p.z - ball.z) > 2.5;
   return { dest: d, sprint: (!onBall && behind > 1.5) || (far && beat && !onBall) || (onBall && away && behind > 1.2) };
+}
+
+// Assign help slots before any player moves. Live teammate coordinates
+// are avoidance obstacles, not the destination to guard: chasing spots
+// already occupied by moving teammates caused two helpers to trade sides.
+export function spaceDefense(entries, players, far, dt){
+  const prioritized=entries.slice().sort((a,b)=>a.priority-b.priority||a.i-b.i);
+  const reserved=[];
+  for(const e of prioritized){
+    const p=players[e.i],dest=e.aim;
+    if(e.priority===0||e.transition){
+      p.slotOffset=null;reserved.push({...dest,core:true});continue;
+    }
+    let x=clip(dest.x,-6.84,6.84),z=clip(dest.z,-5.79,far+5.79);
+    const seed=p.slotOffset;
+    for(let k=0;k<5;k++)for(const q of reserved){
+      const min=q.core&&e.priority===1?1.21:1.87;
+      const dx=x-q.x,dz=z-q.z,d=Math.hypot(dx,dz);
+      if(d>=min)continue;
+      const sign=Math.sign(seed?.x||p.x-dest.x)||((e.i%2)?1:-1);
+      // Near a shared target, commit to a side before it can flicker.
+      const bias=sign*.25*(1-clip(d/.72,0,1))**2;
+      const nx=dx+bias,nz=dz,span=Math.hypot(nx,nz)||1;
+      x=clip(q.x+nx/span*min,-6.84,6.84);z=clip(q.z+nz/span*min,-5.79,far+5.79);
+    }
+    reserved.push({x,z,core:false});
+    const blend=1-Math.exp(-11*dt);
+    const sx=lerp(seed?.x??0,x-dest.x,blend),sz=lerp(seed?.z??0,z-dest.z,blend);
+    p.slotOffset={x:sx,z:sz};
+    e.aim={...dest,x:clip(dest.x+sx,-6.84,6.84),z:clip(dest.z+sz,-5.79,far+5.79)};
+  }
+}
+
+// Off-ball, split vision between the ball and matchup. Keep the
+// matchup's bearing when the ball is behind that shoulder.
+export function guardLook(p, mark, ball){
+  const a=Math.atan2(mark.x-p.x,mark.z-p.z),b=Math.atan2(ball.x-p.x,ball.z-p.z);
+  const delta=Math.atan2(Math.sin(b-a),Math.cos(b-a));
+  const turn=clip(delta,-.84,.84)*.51*clip((Math.PI-Math.abs(delta))/.65,0,1);
+  return {x:p.x+Math.sin(a+turn)*Math.max(.50,Math.hypot(mark.x-p.x,mark.z-p.z)),
+          z:p.z+Math.cos(a+turn)*Math.max(.50,Math.hypot(mark.x-p.x,mark.z-p.z))};
 }

@@ -18,7 +18,7 @@ import {controlBounds} from './court-readable.mjs';
 import {beginDrill,drillInput} from './drive-benchmark.mjs';
 import {createScene} from './scene.mjs';
 import {swipeMove} from './dribble-moves.mjs';
-import {newGame,ROSTER,STEP,clamp,tick,ballAt,say,shootingDown,shootingUp,cancelShot,readShot,quickStop,driveFinish,dribbleMove,stealBall,startDefense,startMatch,passBest,resumePeriod,releaseShootInput,switchDefender,finishKind,airFinishAvailable} from './rules.mjs';
+import {newGame,STEP,clamp,tick,ballAt,say,shootingDown,shootingUp,cancelShot,readShot,quickStop,driveFinish,dribbleMove,stealBall,startDefense,startMatch,passBest,resumePeriod,releaseShootInput,switchDefender,finishKind,airFinishAvailable} from './rules.mjs';
 const $=id=>document.getElementById(id);
 const query=new URLSearchParams(location.search);
 const motionV6=!['classic','linked'].includes(query.get('motion'));
@@ -28,10 +28,9 @@ const rebuildRequested=new URLSearchParams(location.search).get('rebuild')==='1'
 let captureReady=false,rebuildReady=false;
 const activeBodyLabel=()=>rebuildRequested?'Mercer · rebuilt body':pilotRequested?'Mercer · pilot body':'Mercer · current body';
 const court=$('court'),menu=$('overlay'),main=$('primary'),restart=$('restart'),control=$('actions'),stick=$('stick'),shot=$('shot'),sprint=$('sprint');
-const keys=new Set(),label=shot.querySelector('b'),hint=shot.querySelector('small');
+const keys=new Set(),label=shot.querySelector('b');
 let heldShot=null,showPose='stance',previousBody=false,lastRun=[null,false];
 let slow=false,courtTap=null,previous=null,lastFire=0,audioPlayed=0;
-const MOVE_LABEL={cross:'CROSSOVER',btl:'BETWEEN THE LEGS',btb:'BEHIND THE BACK',hesi:'HESITATION',spin:'SPIN MOVE',stepback:'STEP-BACK'};
 const QASLOW=+((typeof location!=="undefined"&&location.search.match(/[?&]qaslow=([0-9.]+)/))||[0,1])[1]||1; // QA only: slow time for capture strips
 const budget=makeBudget();
 let cancelSwipe=()=>{};
@@ -137,7 +136,7 @@ for(const b of $('coverage').querySelectorAll('button')){
  });
 }
 const actionViewport=window.visualViewport,sightTouch=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0;
-const sightControls=[document.querySelector('.score'),document.querySelector('.status'),$('stick'),$('finish'),$('pass'),$('shot'),$('dribbleMove'),$('steal'),$('sprint'),$('swipezone')];
+const sightControls=[document.querySelector('.score'),$('stick'),$('finish'),$('pass'),$('shot'),$('dribbleMove'),$('steal'),$('sprint'),$('swipezone')];
 let sightKey='',sightDirty=true;
 function sightControlsDirty(){sightDirty=true;}
 if(sightTouch)new ResizeObserver(sightControlsDirty).observe(court);
@@ -285,10 +284,6 @@ function update(){
  if(cGame)$('gameClock').textContent=clockLabel(cGame.left);
  court.closest('main').classList.toggle('timed-game',!!cGame);
  $('camera').hidden=!running||!!drill;$('pause').hidden=!running;$('slowMo').hidden=!running||!movie;
- $('benchTicker').hidden=!running||!movie;
- if(g.motionRep){$('benchPhase').textContent=g.motionRep.phase;$('benchMode').textContent='LIVE CONTACT → PULL-UP';}
- else if(g.rehearsal){$('benchPhase').textContent=g.rehearsal.phase;$('benchMode').textContent='FULL POSSESSION';}
- else if(drill){$('benchPhase').textContent=drill.stage;$('benchMode').textContent=drill.guardRep?(rebuildRequested?(rebuildReady?'MERCER · FULL-BODY TEST':'MERCER · REBUILD UNAVAILABLE'):captureReady?'MERCER · CMU CAPTURE':captureRequested?'MERCER · CAPTURE UNAVAILABLE':pilotRequested?'GUARD MOTION · PILOT':'GUARD MOTION · CURRENT'):drill.chain?'DRIVE → FINISH':drill.legacy?'PREVIOUS STOP':'NEW MOVING PULL-UP';}
  const ft=g.match?.freeThrows;
  const pivot=live&&!!g.players[g.handler].pivotFake&&!g.charge;
  const dock=actionDock({playing:running,movie,team:g.team,mode,match:!!g.match,
@@ -312,16 +307,10 @@ function update(){
  stick.setAttribute('aria-label',pivot?'Pivot and aim pass':'Move');
  control.dataset.phase=mode;control.dataset.side=touch.side;
  shot.disabled=dock.shotDisabled;
- $('player').textContent=ROSTER[g.user].toUpperCase();
- const viewShot=live?readShot(g):null;
- $('cue').textContent=ft?(mode==='free throw setup'?'SETTING THE LANE':'FREE THROW '+(ft.total-ft.left+1)+' / '+ft.total):g.match?.pendingFoul?'SHOOTING FOUL':mode==='tip'?'JUMP BALL':mode==='team pass'&&(g.pass&&g.pass.t<(g.pass.prep||0)+g.pass.dur)?'PASS IN FLIGHT':rep?'LIVE REBOUND':mode==='inbound'?'INBOUND':br?'GET BACK':defense?'STAY IN FRONT':
-  pivot?'PIVOT · PASS OR SHOOT':live&&(g.players[g.handler].cross>.10||g.players[g.handler].move)?MOVE_LABEL[g.players[g.handler].move?.kind||'cross']:mode==='shot'?'SHOT AWAY':(mode==='pass'||mode==='team pass')&&(g.pass&&g.pass.t<(g.pass.prep||0)+g.pass.dur)?'PASS IN FLIGHT':drill&&!drill.manual?'BROADCAST BENCHMARK':
-  viewShot?.range<2.2?'FINISH AT THE RIM':viewShot?.contest>.37?'PRESSURE':'ATTACK';
  $('home').textContent=String(g.score[0]);$('away').textContent=String(g.score[1]);
- $('clock').textContent=ft?'FREE THROWS':cGame?'SHOT '+String(Math.ceil(g.clock)).padStart(2,'0'):rep||br?'LIVE':String(Math.ceil(g.clock)).padStart(2,'0');
+ $('clock').textContent=ft?`FT ${ft.total-ft.left+1}/${ft.total}`:g.match?.pendingFoul?'FOUL':cGame?'SHOT '+String(Math.ceil(g.clock)).padStart(2,'0'):rep||br?'LIVE':String(Math.ceil(g.clock)).padStart(2,'0');
  $('clock').classList.toggle('urgent',g.clock<5&&!rep&&!br);
  label.textContent=ft&&ft.team===0?'SHOOT':touch.primary;
- hint.textContent=ft?(ft.team!==0?'WAIT FOR PLAY':'HOLD · RELEASE'):pivot?'HOLD · RELEASE':g.match&&live?'TAP FAKE · HOLD SHOOT':touch.hint;
  shot.setAttribute('aria-label',ft&&ft.team===0?'Hold and release to shoot free throw':touch.label);
  for(const [id,side] of [['foulsHome',0],['foulsAway',1]]){
   const el=$(id);el.hidden=!g.fouls;

@@ -7,8 +7,16 @@ export function spinFromTravel(before,ball,dt,shot){
  if(d>.95||Math.abs(ball.y-before.y)>1)return {x:0,y:0,z:0};
  const nearFloor=Math.min(before.y,ball.y)<.19;
  const rate=shot?-8.4:nearFloor?Math.min(12,d/(.123*dt)):Math.min(5.9,.9+d/dt*.59);
- if(d<.0005)return {x:shot?0:1.55*dt,y:0,z:0};
+ if(d<.0005)return {x:0,y:0,z:0};
  return {x:dz/d*rate*dt,y:0,z:-dx/d*rate*dt};
+}
+// Solver angular velocities are in court/world axes. A single axis-angle
+// increment also preserves the board and rim's sidespin after an impact.
+export function bodySpinStep(body,dt,out={x:0,y:0,z:0}){
+ if(!body||!Number.isFinite(body.wx)||!(dt>0))return null;
+ const seconds=Math.min(dt,.112);
+ out.x=body.wx*seconds;out.y=(body.wy||0)*seconds;out.z=(body.wz||0)*seconds;
+ return out;
 }
 export function netImpulse(shot){
  if(!shot?.scored||shot.scoredAt==null)return 0;

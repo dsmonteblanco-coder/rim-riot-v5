@@ -10,31 +10,46 @@ export function dribbleCycle(height){
  const down=(incident-push)/G,up=rebound/G;
  return {height,push,incident,rebound,down,up,len:down+up};
 }
+// Live dribble: the palm accelerates the ball down for a short stroke.
+// Match its release speed to the same impact/restitution and airborne
+// height as before, with continuous position and speed at release.
+export function liveDribbleCycle(height){
+ const h=height-R,rebound=Math.sqrt(2*G*h),incident=rebound/COEFFICIENT;
+ const stroke=.095,impulse=(G*stroke+Math.sqrt((G*stroke)**2+4*(incident**2-rebound**2)))*.5;
+ const push=impulse/stroke,down=stroke+(incident-impulse)/G,up=rebound/G;
+ return {height,push,stroke,impulse,incident,rebound,down,up,len:down+up};
+}
 export function sampleBounce(clock,cycle){
  const t=clock%cycle.len;
  let y,vy;
  if(t<cycle.down){
   const u=t/cycle.down,entry=(cycle.entryHeight??cycle.height)-cycle.height;
-  y=cycle.height-cycle.push*t-G*t*t*.5+entry*(1-smooth(u));
-  vy=-cycle.push-G*t-entry*6*u*(1-u)/cycle.down;
+  const s=t-(cycle.stroke??0);
+  if(cycle.stroke&&s<0){y=cycle.height-.5*cycle.push*t*t;vy=-cycle.push*t;}
+  else if(cycle.stroke){y=cycle.height-.5*cycle.impulse*cycle.stroke-cycle.impulse*s-G*s*s*.5;vy=-cycle.impulse-G*s;}
+  else{y=cycle.height-cycle.push*t-G*t*t*.5;vy=-cycle.push-G*t;}
+  y+=entry*(1-smooth(u));vy-=entry*6*u*(1-u)/cycle.down;
  }
  else{const s=t-cycle.down;y=R+cycle.rebound*s-G*s*s*.5;vy=cycle.rebound-G*s;}
  const d=t/cycle.len;
  // The hand only owns the push and pickup ends of a dribble, not the floor impact.
- const grip=1-smooth((Math.min(d,1-d)-.018)/.245);
+ const grip=cycle.stroke?(t<cycle.down?1-smooth((t-.039)/.089):
+  1-smooth((cycle.len-t-.038)/.117)):1-smooth((Math.min(d,1-d)-.018)/.245);
  return {y:Math.max(R,y),vy,phase:d,grip,contact:t>=cycle.down};
 }
-export function updateBounce(p,dt){
+export function updateBounce(p,dt,live=false){
+ const create=live?liveDribbleCycle:dribbleCycle;
  const speed=Math.hypot(p.vx,p.vz);
  let d=p.bounce;
- if(!d){d=p.bounce={time:0,cycle:dribbleCycle(mix(1.01,.72,clamp(speed/4.6))),impacts:0};}
+ if(!d){d=p.bounce={time:0,cycle:create(live?mix(1.04,.86,clamp(speed/4.6)):mix(1.01,.72,clamp(speed/4.6))),impacts:0};}
  const prior=d.time;
  d.time+=dt;
  if(prior<d.cycle.down&&d.time>=d.cycle.down)d.impacts++;
  if(d.time>=d.cycle.len){
   d.time-=d.cycle.len;const apex=d.cycle.height;
-  const target=mix(1.01,.72,clamp(speed/4.6));
-  d.cycle={...dribbleCycle(clamp(target,apex-.15,apex+.15)),entryHeight:apex};
+  const target=live?mix(1.04,.86,clamp(speed/4.6)):mix(1.01,.72,clamp(speed/4.6));
+  const delta=live?.13:.15;
+  d.cycle={...create(clamp(target,apex-delta,apex+delta)),entryHeight:apex};
  }
  return d;
 }

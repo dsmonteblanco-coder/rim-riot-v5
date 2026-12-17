@@ -1,4 +1,4 @@
-import {Quaternion,Vector3} from './vendor/three.module.min.js';
+import {Matrix4,Quaternion,Vector3} from './vendor/three.module.min.js';
 const ease=(a,b,x)=>{const u=Math.max(0,Math.min(1,(x-a)/(b-a)));return u*u*(3-2*u);};
 const mix=(a,b,w)=>a+(b-a)*w;
 
@@ -31,12 +31,53 @@ function aim(b,child,direction){
  setWorld(b,new Quaternion().setFromUnitVectors(from.normalize(),direction.normalize()).multiply(worldRot(b)));
 }
 
+// The mesh uses different court-width and height scales. Solve a live
+// grip in shoulder-parent space so both arm segments retain their real
+// length and no residual ball/hand gap is created by anisotropic scale.
+function solveLocalGrip(limb,knuckle,outward,w,wristDirection){
+ const {sh,el,hd,mid}=limb, frame=sh.parent;
+ frame.updateWorldMatrix(true,false);
+ const inv=new Matrix4().copy(frame.matrixWorld).invert();
+ const local=b=>pos(b).applyMatrix4(inv);
+ const shoulder=sh.position.clone(),elbow=local(el),wrist=local(hd);
+ const wRot=sh.quaternion.clone().multiply(el.quaternion).multiply(hd.quaternion);
+ const offset=local(mid).sub(wrist);
+ if(wristDirection&&offset.lengthSq()>1e-8){
+  const twist=new Quaternion().setFromUnitVectors(offset.clone().normalize(),wristDirection.clone().transformDirection(inv));
+  wRot.premultiply(twist);offset.applyQuaternion(twist);
+ }
+ const goal=knuckle.clone().applyMatrix4(inv).sub(offset).sub(shoulder);
+ const a=elbow.distanceTo(shoulder), b=wrist.distanceTo(elbow);
+ if(Math.min(goal.length(),a,b)<1e-6)return false;
+ const axis=goal.clone().normalize();
+ const dist=Math.max(Math.abs(a-b)+.004,Math.min(a+b-.008,goal.length()));
+ const forward=(a*a+dist*dist-b*b)/(2*dist),bend=Math.sqrt(Math.max(0,a*a-forward*forward));
+ const pole=outward.clone().transformDirection(inv);pole.addScaledVector(axis,-pole.dot(axis));
+ if(pole.lengthSq()<.007){
+  const backup=new Vector3(0,-1,0);
+  if(Math.abs(axis.y)>.9)backup.set(sh.position.x>0?1:-1,0,0);
+  pole.addScaledVector(backup,1).addScaledVector(axis,-backup.dot(axis));
+ }
+ pole.normalize();
+ const elbowAim=axis.clone().multiplyScalar(forward).addScaledVector(pole,bend);
+ const wristAim=axis.multiplyScalar(dist).sub(elbowAim);
+ const sq=new Quaternion().setFromUnitVectors(el.position.clone().applyQuaternion(sh.quaternion).normalize(),elbowAim.normalize()).multiply(sh.quaternion);
+ const eq=new Quaternion().setFromUnitVectors(hd.position.clone().applyQuaternion(el.quaternion).normalize(),wristAim.applyQuaternion(sq.clone().invert()).normalize()).multiply(el.quaternion);
+ const hq=sq.clone().multiply(eq).invert().multiply(wRot);
+ sh.quaternion.slerp(sq,w);
+ el.quaternion.slerp(eq,w);
+ hd.quaternion.slerp(hq,w);
+ return true;
+}
+
 // Solve the triangle in world space first. Then rotate the two bones
 // to that triangle and preserve wrist orientation. This avoids aiming
 // at an unreachable target and re-clamping the elbow every frame.
-export function solveGrip(limb,knuckle,outward,weight){
+export function solveGrip(limb,knuckle,outward,weight,blendPole=false,wristDirection=null){
  if(weight<.001||!limb?.mid)return false;
  const {sh,el,hd,mid}=limb;
+ if(blendPole&&sh.parent&&el.parent===sh&&hd.parent===el)
+  return solveLocalGrip(limb,knuckle,outward,weight,wristDirection);
  const shoulder=pos(sh),elbow=pos(el),wrist=pos(hd),wRot=worldRot(hd),knuckleOffset=pos(mid).sub(wrist);
  const reach=knuckle.clone().sub(knuckleOffset).sub(shoulder);
  const a=elbow.distanceTo(shoulder),b=wrist.distanceTo(elbow);
@@ -54,8 +95,7 @@ export function solveGrip(limb,knuckle,outward,weight){
  if(pole.lengthSq()<.00001)pole.copy(soft);
  if(pole.lengthSq()<.00001)pole.copy(ortho(new Vector3(0,0,1)).normalize());
  if(pole.lengthSq()<.00001)pole.copy(ortho(new Vector3(0,1,0)).normalize());
- const hint=pole;
- const newElbow=shoulder.clone().addScaledVector(axis,x).addScaledVector(hint,bend);
+ const newElbow=shoulder.clone().addScaledVector(axis,x).addScaledVector(pole,bend);
  const newWrist=shoulder.clone().addScaledVector(axis,dist);
  aim(sh,el,newElbow.clone().sub(shoulder));
  aim(el,hd,newWrist.sub(pos(el)));
@@ -67,12 +107,19 @@ export function solveGrip(limb,knuckle,outward,weight){
 // playable grip is on the shoulder-facing surface, never inside the ball.
 export function meetBallSurface(limb,ball,target,pole,weight){
  if(!solveGrip(limb,target,pole,weight)||weight<.91)return;
- const now=pos(limb.mid);
- const d=now.distanceToSquared(ball);
- if(d>=.095**2&&d<=.155**2)return;
- const radial=pos(limb.sh).sub(ball).normalize();
+ let now=pos(limb.mid);
+ const d=now.distanceTo(ball);
+ if(d>=.088&&d<=.163)return;
+ const radial=(d<.088?target.clone():pos(limb.sh)).sub(ball).normalize();
  if(radial.lengthSq()<.01)return;
- solveGrip(limb,ball.clone().addScaledVector(radial,.115),pole,weight);
+ const surface=ball.clone().addScaledVector(radial,.120);
+ // When the skinned body has different axis scales, the first geometric
+ // solve can leave a residual; correct it on the same arm plane.
+ solveGrip(limb,surface,pole,weight);
+ now=pos(limb.mid);
+ if(now.distanceTo(ball)<.077)
+  solveGrip(limb,surface.clone().addScaledVector(surface.clone().sub(now),.68),pole,1);
+
 }
 
 // Finishes use a different grip from a jump shot: support the layup below

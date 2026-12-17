@@ -58,11 +58,14 @@ test('the v2 control skin does not override the visual viewport offset',()=>{
  assert.match(lab,/bottom:[^}]+--dock-bottom/);
 });
 
-test('the player cue flows below the score and leaves room for foul badges',()=>{
+test('court keeps the broadcast score and touch labels without action popups',()=>{
  const html=readFileSync(new URL('../dist/index.html',import.meta.url),'utf8');
  const css=readFileSync(new URL('../dist/lab.css',import.meta.url),'utf8');
- assert.match(html,/class="broadcast-hud">\s*<div class="score"[^\n]*\n<div class="status"/);
- assert.match(css,/\.broadcast-hud\{[^}]*display:grid/);
- assert.match(css,/\.broadcast-hud>\.score,\.broadcast-hud>\.status\{position:relative\}/);
- assert.match(css,/\.broadcast-hud:has\(\.score small:not\(\[hidden\]\)\)\{row-gap:20px\}/);
+ const game=readFileSync(new URL('../dist/game.js',import.meta.url),'utf8');
+ assert.match(html,/class="broadcast-hud">\s*<div class="score"/);
+ assert.match(html,/id="gameClock"/);
+ assert.match(html,/id="shot"[^>]*><b>SHOOT<\/b><\/button>/);
+ assert.doesNotMatch(html,/id="(?:cue|benchTicker)"|class="(?:status|call|keyhelp)"/);
+ assert.doesNotMatch(game,/SHOT AWAY|PASS IN FLIGHT|FINISH AT THE RIM|benchPhase/);
+ assert.match(css,/\.broadcast-hud>\.score\{position:relative\}/);
 });
