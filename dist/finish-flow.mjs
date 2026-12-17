@@ -90,11 +90,12 @@ function sweep(u){
 export function finishFeet(state,flow,p){
  const {plan:s,age:t,sample:q}=flow;
  const cos=Math.cos(s.yaw),sin=Math.sin(s.yaw);
- if(state.flow?.id!==flow){
+ const id=flow.sourceFinish??flow;
+ if(state.flow?.id!==id){
   const take=finishSample(s,s.liftAt),land=finishSample(s,s.landAt);
   const launchX=s.x+take.x,launchZ=s.z+take.z;
   const foot=state.swing?.i??state.next;
-  state.flow={id:flow,plan:s.lay||s.dunk?rimSteps(state,s,take,land,cos,sin):state.feet.map((f,i)=>{
+  state.flow={id,plan:s.lay||s.dunk?rimSteps(state,s,take,land,cos,sin):state.feet.map((f,i)=>{
    const side=i?1:-1,lead=side===s.hand;
    const lateral=side*.181,ahead=lead?.100:-.09;
    const start=i===foot?0:.26,end=i===foot?.54:.86;

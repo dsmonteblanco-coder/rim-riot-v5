@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#14171c">
+<title>Rim Riot v6 Motion Pipeline</title>
+<style>
+:root{color-scheme:dark;--ink:#f4f5f6;--sub:#b4bcc6;--line:#343c47;--gold:#ffcb76}
+*{box-sizing:border-box}
+body{margin:0;background:#14171c;color:var(--ink);font:1rem/1.58 system-ui,sans-serif}
+main{max-width:48rem;margin:auto;padding:clamp(1.15rem,5vw,3rem)}
+header{border-bottom:2px solid var(--gold);padding-bottom:1.2rem}
+h1{line-height:1.08;font-size:clamp(2.1rem,6vw,3.25rem);margin:.35rem 0 .7rem}
+h2{font-size:1.18rem;margin:.15rem 0 .35rem}
+p{margin:.35rem 0 .65rem}
+a{color:#ffda9e;text-underline-offset:.2em}
+.flag{color:#ffcb76;font-weight:750;font-size:.875rem;letter-spacing:.05em;text-transform:uppercase}
+ol{padding:0;list-style:none;counter-reset:queue}
+li{counter-increment:queue;padding:1.15rem 0;border-bottom:1px solid var(--line)}
+li h2:before{content:counter(queue,decimal-leading-zero) "  ";color:var(--gold);font-variant-numeric:tabular-nums}
+small,.muted{color:var(--sub);font-size:.91rem}
+footer{padding:1rem 0}
+</style>
+</head>
+<body><main>
+<p class="flag">Rim Riot v6 · Motion pipeline</p>
+<h1>One guard before ten</h1>
+<p>This test is built on the December 16 GitHub <code>main</code> snapshot <code>f6aa664</code> and the audited mobile fixes. Mercer uses the same game simulation and player rig as Play Now, shown from a sideline camera with the rep at half speed by default.</p>
+<p><a href="./?view=guard">Watch the guard rep</a> · <a href="./?view=guard&amp;side=left">Watch the mirrored rep</a> · <a href="./">Play 5-on-5</a></p>
+<section><h2>Mercer rebuild test</h2>
+<p>Compare the same camera and drill, one replay at a time so a phone only renders one court. Mercer has a fuller torso, arms and legs and cleaner uniform edges. A recorded full-body dribble-to-shot take supplies the pull-up and landing. The sprint and crossover are still game-driven; the motion and ball use the same replay timing. This test does not replace live 5-on-5 movement.</p>
+<p><a href="./?view=guard&amp;player=pilot&amp;rebuild=1&amp;fit=balanced">Replay with the straighter jersey fit</a>. The restart now clears the previous pose. The guide arm gets extra clearance during the gather without changing the shot release. This is not a replacement arm skeleton.</p>
+<p><a href="./?view=guard&amp;player=pilot&amp;rebuild=1">New body and full-body test</a> · <a href="./?view=guard&amp;player=pilot&amp;take=cmu">Previous motion and body</a> · <a href="./?view=guard&amp;player=pilot&amp;rebuild=1&amp;side=left">New test, mirrored</a></p>
+<p><a href="./?view=fit&amp;player=pilot&amp;rebuild=1">New body close-up</a> · <a href="./?view=fit&amp;player=pilot">Previous body close-up</a></p>
+</section>
+<section><h2>Compare a new capture on the same player</h2>
+<p>The capture option maps a single recorded crossover-to-shot take onto Mercer's upper body. It is a mostly grounded take, so the game still supplies the sprint, planted feet, jump and ball. Compare the pickup, release and first step without changing the body or camera.</p>
+<p><a href="./?view=guard&amp;player=pilot&amp;take=cmu">Mercer with the new capture</a> · <a href="./?view=guard&amp;player=pilot">Mercer with the previous motion</a> · <a href="./?view=guard&amp;player=pilot&amp;take=cmu&amp;side=left">New capture, mirrored</a></p>
+</section>
+<section><h2>Compare the two bodies on the same motion</h2>
+<p>Watch Mercer's hands as the crossover becomes a pull-up. The reaching arm now eases out during the gather, and the running arm swing builds back after the shot. The bounce and shot still use the same game physics. Compare both directions in the same sideline view.</p>
+<p>Watch the first step after landing: the new motion pass blends off the shooting pose as the player starts moving, instead of sliding forward in the follow-through. Restarting a replay also clears the previous landing pose.</p>
+<p>The pilot reshapes only Mercer's body, jersey, and shorts. His skeleton, shoes, hands, and animation bindings stay the same, so a change in shape is not confused with a change in animation. The standard five-on-five still uses the current roster.</p>
+<p><a href="./?view=guard&amp;player=pilot">Pilot sprint, crossover and pull-up</a> · <a href="./?view=guard">Current body, same replay</a><br>
+<a href="./?view=fit&amp;player=pilot">Pilot close-up</a> · <a href="./?view=fit">Current close-up</a><br>
+<a href="./?view=finishes&amp;player=pilot">Pilot layup</a> · <a href="./?view=dunk&amp;player=pilot">Pilot dunk</a></p>
+</section>
+<ol>
+<li><p class="flag">Done</p><h2>Lock the test sequence</h2><p>Sprint, plant, cross, gather, shoot, land and recover. Both directions use fixed inputs, not scripted character positions.</p></li>
+<li><p class="flag">Done for this build</p><h2>Keep an editable asset path</h2><p>Use Blender for the rig, retargeting and edits. Keep the original .blend or a separately archived, uncompressed master. Export a different runtime GLB, then inspect its rig and clips. Blender imported a separate copy with the original armature and 11 clips after <code>tools/make-hooper-edit-copy.mjs</code> unpacked the compressed buffers. The shipping model remains unchanged. The read-only <code>tools/inspect-guard-assets.mjs</code> preflight reopens the game GLBs with the runtime decoder and checks skeleton and animation tracks.</p></li>
+<li><p class="flag">Done for the guard benchmark</p><h2>Preserve shoe support and ball contact</h2><p>Stagger the procedural braking steps so the rear foot waits for the lead foot. The skinned model also keeps a low, established shoe anchor into the moving gather, then lets the clip take over at lift-off. The renderer keeps the low crossover bounce and blends onto the receiving hand during the gather, instead of immediately snapping to the shooting pose.</p></li>
+<li><p class="flag">Done in automated and Chrome checks</p><h2>Verify the motion and the full game</h2><p>Test both directions, support timing, the ball pickup and recovery, then run complete 5-on-5 simulations. Use the side view and half speed to see the feet.</p></li>
+<li><p class="flag">Open · physical iPhone</p><h2>Validate the feel before scaling to the roster</h2><p>On iPhone Safari in landscape, first watch the rep and then try the move in normal play. Check whether the wrists carry through the gather without a twitch, whether the ball stays low before pickup, and whether the first step flows out of the landing.</p></li>
+</ol>
+<section><h2>Reference checkpoints</h2>
+<p><a href="https://www.nba.com/watch/video/jalen-brunson-crosses-over-and-drills-the-triple">Brunson crossover into a three</a>: check that the ball goes low, the outside shoe takes the load, and the body rises into the shot. <a href="https://www.nba.com/watch/video/jalen-brunson-splits-the-double-team-for-a-layup">Brunson layup</a>: look for the transfer from the last step into the reach, without a floating pause.</p>
+<p><a href="https://apps.apple.com/us/app/nba-2k27-arcade-edition/id6760640090">NBA 2K27 Arcade Edition</a>: look for clear silhouettes and a continuous gather, release and landing that read from the sideline. These are visual references, not claims of parity or sources of assets.</p>
+</section>
+<section><h2>Tools and references</h2><p><a href="https://github.com/openai/plugins/blob/main/plugins/game-studio/skills/three-webgl-game/SKILL.md">Three.js game workflow</a> · <a href="https://github.com/KhronosGroup/glTF-Validator">glTF Validator</a> · <a href="https://github.com/donmccurdy/glTF-Transform">glTF Transform</a></p><p>Optional capture: <a href="https://www.rokoko.com/products/vision">Rokoko Vision</a> for a licensed one-camera trial or <a href="https://github.com/freemocap/freemocap">FreeMoCap</a> for multiple cameras. Capture original performances with permission, not broadcast footage. Clean feet and wrists, retarget in Blender, then check the result inside the actual game. No new motion library or API was required for this rep.</p></section>
+</main></body></html>

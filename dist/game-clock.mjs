@@ -10,8 +10,9 @@ export function clockLabel(left){
  return Math.floor(whole/60)+':'+String(whole%60).padStart(2,'0');
 }
 export function lateStop(c){return c.left<=(c.n>=4?120:60);}
+// Stop time at the whistle; the shot can still resolve for an and-one.
 export function clockRuns(g){
- if(!g.period||g.period.horn||g.match?.freeThrows||g.match?.deadRebound||g.mode==='tip'||g.mode==='period break'||g.mode==='over')return false;
+ if(!g.period||g.period.horn||g.match?.freeThrows||g.match?.pendingFoul||g.match?.deadRebound||g.mode==='tip'||g.mode==='period break'||g.mode==='over')return false;
  if(g.mode==='inbound')return ['Made basket','Made free throw'].includes(g.match?.inbound?.reason)&&!lateStop(g.period);
  if(g.flight?.scored&&lateStop(g.period))return false;
  return true;

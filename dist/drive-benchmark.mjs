@@ -19,8 +19,9 @@ export function brakeTick(p,dt){
  return true;
 }
 export function brakeFeet(state,b,p){
- if(!state.brake||state.brake.id!==b){
-  state.brake={id:b,starts:state.feet.map(x=>({...x})),lead:state.swing?.i??0};
+ const id=b.sourceBrake??b;
+ if(!state.brake||state.brake.id!==id){
+  state.brake={id,starts:state.feet.map(x=>({...x})),lead:state.swing?.i??0};
   state.swing=null;
  }
  state.x=p.x;state.z=p.z;state.face=p.face;
@@ -28,7 +29,7 @@ export function brakeFeet(state,b,p){
  const along=Math.hypot(b.v0x,b.v0z);
  for(let i=0;i<2;i++){
   const f=state.feet[i],s=i===0?-1:1,primary=i===lead,from=starts[i];
-  const start=primary?0:.091,end=primary?.139:.257;
+  const start=primary?0:.139,end=primary?.139:.257;
   const u=clamp((b.age-start)/(end-start)),w=ease(u);
   const step=(primary?.167:-.120)*clamp(along/3.5,.52,1);
   const targetX=b.finishX+Math.cos(b.yaw??p.face)*s*.181+b.dx*step;

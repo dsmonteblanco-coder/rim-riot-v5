@@ -19,3 +19,10 @@ export function pushOffHeight(pitch){
  // and .08 m below it in bind. Rotate about that contact patch.
  return .16*Math.sin(pitch)+.08*(Math.cos(pitch)-1);
 }
+
+// A ball handler can have a lower speed cap than the generic sprint band.
+// Require both meaningful speed and real sprint input for that lower band.
+export function usesSprintClip(speed,priorGait,intended){
+ const held=priorGait==='sprint';
+ return speed>(intended?(held?3.85:4.15):(held?4.2:4.8));
+}

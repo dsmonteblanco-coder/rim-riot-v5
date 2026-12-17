@@ -8,7 +8,7 @@ const frames=new Set(), evs=new Set(), problems=[];
 for(let seed=1;seed<=n;seed++){
  let rand=Math.imul(seed,1103515245),old=-1,since=0,last='',longest={};const warn=[];
  const rng=()=>((rand=(Math.imul(rand,1664525)+1013904223)|0)>>>0)/4294967296;
- const g=startMatch(newGame(['drop','show','tag'][seed%3],false,rng),{seconds:period});let k=0;
+ const g=startMatch(newGame(['drop','show','tag'][seed%3],false,rng),{seconds:period});g.motionV6=true;let k=0;
  for(;k<Math.ceil(period*14/STEP)&&g.mode!=='over';k++){
   if(g.mode==='period break'){resumePeriod(g);continue;}
   const mark=[g.mode,g.match?.inbound?.reason,g.match?.freeThrows?.left,g.period.n].join('/');

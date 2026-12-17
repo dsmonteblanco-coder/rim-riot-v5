@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {solvePlayerContacts,contactMotion,settleContact,contactPose} from '../dist/player-contact.mjs';
+import {solvePlayerContacts,supportRadius,contactMotion,settleContact,contactPose} from '../dist/player-contact.mjs';
 import {STEP,newGame,startMatch,tick} from '../dist/rules.mjs';
 const p=(x,z,vx,vz,jersey,braced=false,jump=0)=>({x,z,vx,vz,face:Math.PI*.5,jersey,braced,jump});
 const solve=players=>solvePlayerContacts(players,STEP,13.98,0);
@@ -136,4 +136,20 @@ test('the ball handler can back out after staying between two defenders',()=>{
  }
  assert.ok(a.z>start+.40);
  assert.ok(Math.min(...g.players.slice(5).map(p=>Math.hypot(a.x-p.x,a.z-p.z)))>.81);
+});
+
+test('a deep corner overlap clears in one tick without a velocity kick',()=>{
+ const far=13.98;
+ for(const sx of [-1,1])for(const sz of [-1,1]){
+  const corner=sz===1?far+6.10:-6.10;
+  const a=p(sx*7.04,corner,0,0,0);
+  const b=p(sx*7.000,corner-sz*.030,0,0,6,true);
+  a.face=b.face=Math.atan2(sx*.8,sz*.6);
+  solvePlayerContacts([a,b],STEP,far,0);
+  const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
+  const overlap=supportRadius(a,dx/d,dz/d)+supportRadius(b,dx/d,dz/d)-d;
+  assert.ok(overlap<=.02001,`residual body overlap ${overlap.toFixed(4)} m at corner ${sx},${sz}`);
+  assert.equal(a.x,sx*7.04);assert.equal(a.z,corner);
+  assert.deepEqual([a.vx,a.vz,b.vx,b.vz],[0,0,0,0]);
+ }
 });

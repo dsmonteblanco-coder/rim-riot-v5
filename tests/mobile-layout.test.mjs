@@ -40,3 +40,29 @@ test('the action dock avoids browser chrome without altering the stick',()=>{
  assert.deepEqual(dockOcclusion(rect,{width:844,height:390,scale:1}),{bottom:0,right:0});
  assert.deepEqual(dockOcclusion(rect,{width:420,height:200,scale:2}),{bottom:0,right:0});
 });
+
+test('portrait blocking pauses an active match but never resumes it implicitly',async()=>{
+ const {bindPortraitPause}=await import('../dist/touch-layout.mjs');
+ const query=new EventTarget();let playing=true,n=0;
+ const check=bindPortraitPause(query,()=>playing,()=>{playing=false;n++;});
+ query.matches=false;check();assert.equal(n,0);
+ query.matches=true;query.dispatchEvent(new Event('change'));assert.equal(n,1);
+ query.matches=false;query.dispatchEvent(new Event('change'));assert.equal(playing,false);
+});
+
+test('the v2 control skin does not override the visual viewport offset',()=>{
+ const css=readFileSync(new URL('../dist/v2-controls.css',import.meta.url),'utf8');
+ const lab=readFileSync(new URL('../dist/lab.css',import.meta.url),'utf8');
+ assert.doesNotMatch(css.match(/\.lab-actions\.actions\{([^}]+)\}/)[1],/(?:right|bottom)\s*:/);
+ assert.match(lab,/right:[^;]+--dock-right/);
+ assert.match(lab,/bottom:[^}]+--dock-bottom/);
+});
+
+test('the player cue flows below the score and leaves room for foul badges',()=>{
+ const html=readFileSync(new URL('../dist/index.html',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../dist/lab.css',import.meta.url),'utf8');
+ assert.match(html,/class="broadcast-hud">\s*<div class="score"[^\n]*\n<div class="status"/);
+ assert.match(css,/\.broadcast-hud\{[^}]*display:grid/);
+ assert.match(css,/\.broadcast-hud>\.score,\.broadcast-hud>\.status\{position:relative\}/);
+ assert.match(css,/\.broadcast-hud:has\(\.score small:not\(\[hidden\]\)\)\{row-gap:20px\}/);
+});

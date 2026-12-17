@@ -77,3 +77,10 @@
 #game[data-possession="volt"] .score .teal:after,#game[data-possession="forge"] .score .clay:after{opacity:1}
 .score .team small{z-index:2;border:1px solid #4d5e6e;border-top:0}
 .status{font-variant-numeric:tabular-nums;border:1px solid #7891a547}
+
+/* Lay out the player cue after the scoreboard, not at a fixed y position.
+   Foul badges hang below the score's border; reserve their space as well. */
+.broadcast-hud{position:absolute;inset:var(--safe-t) var(--safe-r) auto var(--safe-l);z-index:2;display:grid;justify-items:center;row-gap:4px;pointer-events:none}
+.broadcast-hud>.score,.broadcast-hud>.status{position:relative}
+.broadcast-hud:has(.score small:not([hidden])){row-gap:20px}
+@media (orientation:portrait){.broadcast-hud>.score{justify-self:start}}

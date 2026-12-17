@@ -2,7 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {HOOP,BALL_RADIUS,RIM_R,GRAVITY,launchBall,stepBall,shotAngle,arcTime} from '../dist/ball-physics.mjs';
-import {shotScrub,RELEASE,releaseStart} from '../dist/shot-timing.mjs';
+import {shotScrub} from '../dist/shot-timing.mjs';
 import {newGame,tick,STEP,callScreen,shootingDown,shootingUp,ballAt} from '../dist/rules.mjs';
 const deg=b=>Math.atan2(b.vy,Math.hypot(b.vx,b.vz))*180/Math.PI;
 // distance from the ball centre to the rim rod's centre line (a torus of radius RIM_R + rod radius)
@@ -66,17 +66,23 @@ test('the shot clip only moves forward through the release and holds the ball un
   assert.ok(firstFree>=ev.rel-1e-9&&firstFree<ev.rel+3.2/60,'ball let go at the release frame '+firstFree);
  }
 });
-test('the simulated shot starts exactly where the hand was drawn at release',()=>{
+test('the shot starts at the fixed-step release pose',()=>{
  const g=newGame('drop',false,()=>.5);callScreen(g);for(let i=0;i<2.55/STEP;i++)tick(g,STEP);
  shootingDown(g);for(let i=0;i<g.charge.look.target/STEP;i++)tick(g,STEP);
- const sim=ballAt(g),hand={x:sim.x+.11,y:sim.y+.07,z:sim.z-.05};
- Object.assign(RELEASE,{pos:hand,i:g.handler,time:g.time});
+ const sim=ballAt(g);
  shootingUp(g);const b=g.flight.body;
- assert.ok(Math.hypot(b.x-hand.x,b.y-hand.y,b.z-hand.z)<1e-9,'launch from the hand');
+ assert.ok(Math.hypot(b.x-sim.x,b.y-sim.y,b.z-sim.z)<1e-9,'launch from the simulation pose');
  const a=deg(b),d=Math.hypot(HOOP.x-b.x,HOOP.z-b.z);assert.ok(Math.abs(a-shotAngle(d,HOOP.y-b.y))<1e-6&&(d<3.2||a>=45&&a<=52.01),'launch angle '+a+' at '+d);assert.ok(Math.hypot(b.wx,b.wz)>10,'backspin');
- RELEASE.pos=null;
- // a stale or far-away hand sample is ignored
- assert.deepEqual(releaseStart({time:5},0,{x:1,y:2,z:3}),{x:1,y:2,z:3});
- Object.assign(RELEASE,{pos:{x:3,y:2,z:3},i:0,time:5});assert.deepEqual(releaseStart({time:5},0,{x:1,y:2,z:3}),{x:1,y:2,z:3});
- RELEASE.pos=null;
+
+});
+test('subframe action copies must not restart the release animation',()=>{
+ const ev={start:0,rel:.70},ordinary={},subframes={};
+ const hold={kind:'pull-up',age:.18,released:false,releaseTime:.55};
+ shotScrub(ordinary,hold,ev);shotScrub(subframes,hold,ev);
+ const source={kind:'pull-up',age:0,released:true};
+ for(let i=0;i<50;i++){
+  source.age=i/120;
+  assert.equal(shotScrub(subframes,{...source,sourceAction:source},ev),shotScrub(ordinary,source,ev));
+  assert.equal(subframes.hold,ordinary.hold);
+ }
 });

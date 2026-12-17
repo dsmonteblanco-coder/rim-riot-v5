@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#11141a">
+<title>Rim Riot | New Court</title>
+<link rel="stylesheet" href="./court.css">
+</head>
+<body>
+<main id="app" aria-label="Rim Riot new movement court">
+ <canvas id="court" aria-label="Three-dimensional half court" role="img"></canvas>
+ <header>
+  <div class="brand"><span aria-hidden="true">RR</span><div><h1>RIM RIOT</h1><p>NEW MOVEMENT COURT</p></div></div>
+  <div class="score"><b id="phase">LOADING COURT</b><span id="mode">Single-player prototype</span></div>
+ </header>
+ <aside id="intro">
+  <p class="kicker">ONE PLAYER · ONE POSSESSION</p>
+  <h2>Drive, cross,<br>pull up.</h2>
+  <p>A separate court built to test a new player and a new movement system. The original 5-on-5 game is unchanged.</p>
+  <div class="buttons"><button id="watch" disabled>Watch the move</button><button id="play" class="secondary" disabled>Practice</button></div>
+  <small id="load" role="status">Loading the court and player.</small>
+ </aside>
+ <aside id="finish" hidden>
+  <p class="kicker">POSSESSION COMPLETE</p><h2 id="result">Run complete</h2>
+  <div class="buttons"><button id="again">Run it again</button><button id="mirror" class="secondary">Switch side</button><button id="tryAfter" class="secondary">Practice</button></div>
+  <a class="previous" href="../?view=guard&player=pilot&rebuild=1&fit=balanced">Watch the previous movement test</a>
+ </aside>
+ <nav id="replayTools" aria-label="Replay controls" hidden><button id="slow" class="secondary" aria-pressed="false">½ Speed</button><button id="reset" class="secondary">Restart</button></nav>
+ <section id="controls" aria-label="Practice controls" hidden>
+  <div id="stick" aria-label="Movement stick"><i></i></div>
+  <div class="actions"><button data-action="sprint">Sprint</button><button data-action="crossover">Cross</button><button data-action="shoot">Shoot</button></div>
+ </section>
+ <p id="hint" hidden></p>
+ <footer><a href="../">Back to 5-on-5</a></footer>
+</main>
+<script type="module" src="./main.mjs"></script>
+</body>
+</html>

@@ -38,3 +38,7 @@ export function updateNet(net,rest,force,t=null){
  return true;
 }
 
+
+// The simulation owns the airborne bounce. The mocap hands earn control
+// only as the receiving hand closes, then use the unchanged release pose.
+export function cradleBlend(crossing, entry){return crossing?Math.max(0,Math.min(1,entry)):1;}

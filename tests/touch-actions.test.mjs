@@ -87,6 +87,24 @@ test('a crossover pressed right after a live catch queues and executes exactly o
  assert.ok(Number.isFinite(ballAt(g).y));
 });
 
+test('buffered left/right dribble gestures after a catch retain their spin direction', async()=>{
+ const {startMatch,passTeammate}=await import('../dist/rules.mjs');
+ for(const dir of [-1,1]){
+  const g=startMatch(newGame('drop',false,()=>.40));g.match.tip=null;
+  Object.assign(g,{mode:'live',handler:0,team:0,user:0});
+  assert.ok(passTeammate(g,1));
+  for(let i=0;i<100&&g.mode==='team pass';i++)tick(g,STEP);
+  assert.equal(g.handler,1);
+  const p=g.players[1];assert.ok(p.controlCatch);
+  p.hand=dir; // make the normal default opposite to the chosen direction
+  assert.ok(dribbleMove(g,'spin',dir));
+  assert.ok(!p.move);
+  for(let i=0;i<60&&!p.move;i++)tick(g,STEP);
+  assert.equal(p.move?.kind,'spin');assert.equal(p.move.dir,dir);
+  assert.equal(g.events.filter(event=>event==='move spin').length,1);
+ }
+});
+
 test('crossover preserves the incoming position and sends the ball to the floor between hands',async()=>{
  const {ballAt,dribbleSample,CROSS_TIME}=await import('../dist/rules.mjs');
  for(const warmup of [0,9,19,31,49])for(const hand of [-1,1]){
@@ -100,4 +118,17 @@ test('crossover preserves the incoming position and sends the ball to the floor 
   for(let i=0;i<45;i++)tick(g,STEP);
   assert.equal(p.hand,-hand);
  }
+});
+
+test('a swipe keeps its first finger and cannot fire after rotation or lost capture',async()=>{
+ const {bindSwipeAction}=await import('../dist/press-action.mjs');
+ const z=new EventTarget();z.classList=new Set();z.classList.remove=z.classList.delete.bind(z.classList);
+ let now=0;const moves=[];const cancel=bindSwipeAction(z,()=>true,(...args)=>moves.push(args),()=>now);
+ const send=(type,id,x)=>{const e=new Event(type,{cancelable:true});for(const [k,v] of Object.entries({pointerId:id,button:0,clientX:x,clientY:0}))Object.defineProperty(e,k,{value:v});z.dispatchEvent(e);};
+ send('pointerdown',1,0);send('pointerdown',2,5);send('pointerup',2,100);assert.deepEqual(moves,[]);
+ now=100;send('pointerup',1,50);assert.equal(moves[0][0],50);
+ send('pointerdown',3,0);cancel();send('pointerup',3,50);assert.equal(moves.length,1);
+ send('pointerdown',4,0);send('lostpointercapture',4,0);send('pointerup',4,50);assert.equal(moves.length,1);
+ send('pointerdown',5,0);send('pointerup',5,0);assert.equal(moves[1][2],Infinity);
+ now+=200;send('pointerdown',6,0);send('pointerup',6,0);assert.equal(moves[2][2],200);
 });

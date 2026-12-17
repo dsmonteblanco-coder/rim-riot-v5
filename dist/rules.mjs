@@ -1,3 +1,4 @@
+import {linkedGatherHeight} from './linked-gather.mjs';
 // Round 8: player jumps keep their apex but run on real gravity (13.6*JUMP_TIME^2 = 9.81 m/s2): jumper ~.46 s, dunk ~.87 s hang.
 const JUMP_TIME=Math.sqrt(9.81/13.6);
 import {reboundRoles,reboundDestination} from './rebound-spacing.mjs';
@@ -22,7 +23,6 @@ import {createMovingPullup,sampleMovingPullup} from './moving-pullup.mjs';
 import {bodyContact,defaultBounce,dribbleCycle,pickUp,sampleBounce,steerGuard,updateBounce} from './feel-physics.mjs';
 import {startBrake,brakeTick} from './drive-benchmark.mjs';
 import {launchBall,stepBall,stepFullCourtBall,COURT_MIRROR,shotAngle} from './ball-physics.mjs';
-import {releaseStart} from './shot-timing.mjs';
 export const RIM={x:0,y:3.05,z:-5.25};
 export const FAR_RIM={...RIM,z:COURT_MIRROR-RIM.z};
 const upper=p=>p.full?COURT_MIRROR+6.10:6.77;
@@ -400,7 +400,10 @@ function routeFinish(g){
 }
 function startCross(g,p,kind='cross'){
  const origin=ballAt(g),start=toLocal(p,origin),sample=dribbleSample(p,g.time),dur=MOVES[kind]?.dur??CROSS_TIME;
- p.crossPlan={side:start.side,front:start.front,y:origin.y,vy:sample.vy,dur};
+ // The next dribble starts at the receiving palm, not wherever the
+ // old bounce clock happened to be when the hands switch.
+ const exitCycle=dribbleCycle(mix(1.01,.72,clamp(len(p)/4.6,0,1)));
+ p.crossPlan={side:start.side,front:start.front,y:origin.y,vy:sample.vy,dur,exitCycle};
  p.crossDur=dur;p.crossKind=kind;p.cross=dur;p.hand=-p.hand;
  if(kind==='cross')g.events.push('crossover');return true;
 }
@@ -418,7 +421,7 @@ export function dribbleMove(g,kind='cross',dir=null){
  // A press on the first touch is valid; play it on the first controllable
  // dribble rather than letting the catch blend hide the hand change.
  if(p.controlCatch){
-  g.crossIntent={i:g.handler,until:g.time+.31,kind};return true;
+  g.crossIntent={i:g.handler,until:g.time+.31,kind,dir};return true;
  }
  return beginMove(g,p,kind,dir);
 }
@@ -428,7 +431,7 @@ function routeCross(g){
   g.crossIntent=null;return;
  }
  if(!g.players[queued.i].controlCatch){
-  g.crossIntent=null;dribbleMove(g,queued.kind||"cross");
+  g.crossIntent=null;dribbleMove(g,queued.kind||"cross",queued.dir);
  }
 }
 export function stealBall(g){
@@ -473,14 +476,25 @@ export function shootingDown(g,intent="auto"){
   const plan=planFinish(p,look,RIM);
   p.finishFlow={plan,age:0,sample:finishSample(plan,0)};p.brake=null;
  }
- g.charge={i,t:0,look,lift:false,poseStart,dribble,pull};p.action={kind:g.charge.look.kind,age:0,released:false,releaseTime:g.charge.look.target};g.events.push('gather');
+ g.charge={i,t:0,look,lift:false,poseStart,dribble,pull,linkedFinish:!!(g.motionV6&&!pull&&['layup','dunk'].includes(look.kind)),linkedGather:!!((g.motionV6||g.drill?.linkedMotion)&&pull&&dribble.crossPlan&&!dribble.held)};p.action={kind:g.charge.look.kind,age:0,released:false,releaseTime:g.charge.look.target,motionHand:g.charge.linkedFinish?p.hand:null};g.events.push('gather');
 }
 export function cancelShot(g,expected=g.charge){
  const c=g.charge;
  if(!c||c!==expected)return false;
  const p=g.players[c.i];
+ // Interrupted live gathers return through the existing 265 ms catch blend.
+ // Keep the prior pivot (if any); no new fake, release or free-throw input.
+ // A fresh move can queue during this short recovery instead of snapping hands.
+ const handoff=g.mode==='live'&&g.handler===c.i&&c.dribble&&c.t>0?ballAt(g):null;
+ if(handoff){
+  p.controlCatch=receiveBall(p,handoff,null,'cancel');
+  p.bounce=null;p.cross=0;
+ }
  p.action=null;p.moveShot=null;p.finishFlow=null;p.brake=null;p.vx=p.vz=0;
- g.charge=null;return true;
+ g.charge=null;
+ const foul=g.match?.pendingFoul;
+ if(foul?.shooter===c.i)settleFoul(g,foul,false);
+ return true;
 }
 // Only the live primary input calls this wrapper. Drill scripts, catches,
 // and timed free throws retain their original release path.
@@ -515,7 +529,9 @@ export function shootingUp(g){
  const releaseError=c.pull?.releaseQueued?-.25:(c.queuedAt??c.t)-c.look.target;
  const green=Math.abs(releaseError)<=Math.min(c.look.width,look.width);
  const made=!g.forceMiss&&look.range<9.4&&(green||g.rng()<Math.max(0,1-Math.abs(releaseError)/.28)*(.56-.45*look.contest));
- const start=releaseStart(g,i,ballAt(g)), isForced=g.forceMiss;g.forceMiss=false;p.pivotFake=null; // round 18: from the hand on screen
+ // The fixed-step pose owns flight and rim/hang classification. Rendered
+ // palms may trail this pose; scene.mjs smooths the visual handoff only.
+ const start=ballAt(g), isForced=g.forceMiss;g.forceMiss=false;p.pivotFake=null;
  const direction=g.rng()<.5?-1:1;
  const miss=.24+g.rng()*.080+(isForced?.066:0);
  const end={x:made?0:direction*miss,y:RIM.y,z:RIM.z+(made?0:.085)};
@@ -523,9 +539,9 @@ export function shootingUp(g){
  const jumper=kind!=='layup'&&kind!=='dunk';
  const body=launchBall(start,end,dunk?.24:clamp(.59+look.range*.049,.63,1.09),jumper?{deg:shotAngle(Math.hypot(end.x-start.x,end.z-start.z),(end.y??3.05)-start.y)}:null);
  const dur=jumper?body.t0:dunk?.24:clamp(.59+look.range*.049,.63,1.09);
- g.flight={i,t:0,dur,start,end,made:false,look,green,body,contact:false,scoredAt:null};
+ g.flight={i,t:0,dur,start,end,motionLinked:!!(g.motionV6&&(c.linkedGather||c.linkedFinish)),made:false,look,green,body,contact:false,scoredAt:null};
  if(!p.finishFlow&&!c.pull&&p.jump<=.015){p.jump=.001;p.vy=2.37;}
- p.action={kind,age:0,released:true,releaseTime:c.t};p.follow=.51;g.mode='shot';g.charge=null;
+ p.action={kind,age:0,released:true,releaseTime:c.t,motionHand:c.linkedFinish?p.hand:null};p.follow=.51;g.mode='shot';g.charge=null;
  if(dunk&&p.jump>.25)p.hang=.3;
  g.events.push('shot');
 
@@ -688,7 +704,9 @@ function teamReads(g,rim){
 const screenReady=g=>g.screen&&g.screen.stage!=='set';
 const restCycle=defaultBounce();
 function crossBounce(plan,age,b){
- const D=plan?.dur||CROSS_TIME,k=D/CROSS_TIME;age/=k;
+ const D=plan?.dur||CROSS_TIME,k=D/CROSS_TIME;
+ if(plan?.exitCycle)b=sampleBounce(Math.max(0,age-D),plan.exitCycle);
+ age/=k;
  if(!plan||age>=CROSS_TIME)return b;
  const hit=CROSS_FLOOR,radius=.123;
  const u=clamp(age/hit,0,1),up=clamp((age-hit)/.172,0,1);
@@ -707,7 +725,7 @@ export function dribbleSample(p,t){
 export function gatherEntry(charge){
  const prev=charge.dribble,plant=charge.pull?.plan.firstPlantAt??.151;
  const age=prev?.crossPlan?cdur(prev)-prev.cross:0;
- const wait=prev?.crossPlan?Math.max(0,CROSS_FLOOR-age):0;
+ const wait=prev?.crossPlan?Math.max(0,CROSS_FLOOR*cdur(prev)/CROSS_TIME-age):0;
  const end=Math.max(plant,wait+.158);
  return E(clamp((charge.t-wait)/(end-wait),0,1));
 }
@@ -744,7 +762,9 @@ function footBall(g,p){
     const side=mix(prev.sourceLocal.side,p.hand*.31,transfer);
     const front=prev.sourceLocal.front+.035*Math.sin(Math.PI*transfer);
     const approach=localBall(p,side,front,bounce.y);
-    return {x:mix(approach.x,pose.x,entry),y:mix(approach.y,pose.y,entry),z:mix(approach.z,pose.z,entry)};
+    const scale=cdur(prev)/CROSS_TIME,impact=CROSS_FLOOR*scale-(cdur(prev)-prev.cross);
+    const linked=c.linkedGather?linkedGatherHeight(age,impact,1.26/(.172*scale),c.pull.plan,p.jump,g.motionV6?2.07+(.05*(p.jersey===1||p.jersey===6)):undefined):null;
+    return {x:mix(approach.x,pose.x,entry),y:linked??mix(approach.y,pose.y,entry),z:mix(approach.z,pose.z,entry)};
    }
    // Keep the normal dribble's first vertical velocity during pickup.
    const approach=localBall(p,prev.sourceLocal.side,prev.sourceLocal.front,
@@ -775,8 +795,9 @@ export function ballAt(g){
  const p=g.players[g.handler];if(!p)return {x:0,y:.123,z:0};
  if(p.pivotFake&&!g.charge){
   const f=p.pivotFake,pump=pumpShape(f.age);
-  return localBall(p,mix(f.origin.side,p.hand*.132,pump.acquire),mix(f.origin.front,.334,pump.acquire),
+  const target=localBall(p,mix(f.origin.side,p.hand*.132,pump.acquire),mix(f.origin.front,.334,pump.acquire),
    mix(f.origin.y,p.jump+1.29+.42*pump.peak,pump.acquire));
+  return p.controlCatch?.kind==='cancel'?controlBall(p,p.controlCatch,target):target;
  }
  const b=footBall(g,p);
  return p.controlCatch&&!g.charge?controlBall(p,p.controlCatch,b):b;
@@ -1265,6 +1286,7 @@ export function tick(g,dt,input={x:0,z:0,boost:false}){
  g.time+=dt;
  for(const [pi,p] of g.players.entries()){
   p.ctl=pi===g.user;
+  p.sprintIntent=pi===g.handler&&p.ctl&&g.mode==='live'&&!!input.boost&&deliberatelyMoving(input);
   if(g.match)settleContact(p,dt);
   if(p.pivotFake)p.pivotFake.age=Math.min(.85,p.pivotFake.age+dt);
   if(p.passPose){p.passPose.age+=dt;if(p.passPose.age>.46)p.passPose=null;}
@@ -1275,7 +1297,14 @@ export function tick(g,dt,input={x:0,z:0,boost:false}){
   }
   if(p.brake){p.brake.age+=dt;if(p.brake.age>.57)p.brake=null;}
   if(p.action){p.action.age+=dt;if(p.action.released&&p.action.age>.95)p.action=null;}
-  p.cross=Math.max(0,p.cross-dt);if(!p.cross){p.crossKind=null;p.crossDur=0;}
+  const previousCross=p.cross;
+  p.cross=Math.max(0,previousCross-dt);
+  if(!p.cross){
+   if(previousCross>0&&pi===g.handler&&p.crossPlan?.exitCycle){
+    p.bounce={time:0,cycle:p.crossPlan.exitCycle,impacts:(p.bounce?.impacts??0)};
+   }
+   p.crossKind=null;p.crossDur=0;
+  }
   if(p.stumble>0)p.stumble=Math.max(0,p.stumble-dt);if(p.moveCd>0)p.moveCd=Math.max(0,p.moveCd-dt);
   if(p.move){if(pi!==g.handler||!['live','match defense'].includes(g.mode)||g.charge)p.move=null;else moveTick(g,p,dt,g.players.filter((o,j)=>(j<5)!==(pi<5)),g.rng);}
   p.guard=Math.max(0,p.guard-dt);p.follow=Math.max(0,p.follow-dt);p.steal=Math.max(0,p.steal-dt);

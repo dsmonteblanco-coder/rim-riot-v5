@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {newGame,startMatch,tick,assessFoul,shootingDown,shootingUp,ballAt,RIM,STEP} from '../dist/rules.mjs';
+import {newGame,startMatch,tick,assessFoul,cancelShot,shootingDown,shootingUp,ballAt,RIM,STEP} from '../dist/rules.mjs';
 import {awardedThrows,bookFoul,showShotMeter,newFoulLedger} from '../dist/foul-rules.mjs';
 import {noteFieldGoal,noteFieldMiss} from '../dist/on-fire.mjs';
 
@@ -30,9 +30,11 @@ test('missed three earns three free throws; each score is one and the clock stay
  Object.assign(g.players[0],{x:0,z:RIM.z+7.3});
  shootingDown(g,'jumper');
  assert.ok(assessFoul(g,6,0,'shooting',3));
+ const atWhistle=g.period.left;
  g.forceMiss=true;
  until(g,()=>g.mode==='free throw setup');
  assert.equal(g.match.freeThrows.total,3);
+ assert.equal(g.period.left,atWhistle,'quarter clock must stop on whistle, not on free-throw setup');
  const left=g.period.left;
  ready(g);good(g);ready(g);assert.equal(g.score[0],1);assert.equal(g.period.left,left);
  good(g);ready(g);assert.equal(g.score[0],2);
@@ -44,13 +46,25 @@ test('made field goal earns and-one; final free-throw miss that touches rim beco
  Object.assign(p,{x:0,z:RIM.z+3.1,vx:0,vz:0});
  for(let i=5;i<10;i++)g.players[i].z=7;
  shootingDown(g,'jumper');assert.ok(assessFoul(g,5,0,'shooting',2));
+ const atWhistle=g.period.left;
  until(g,()=>g.charge?.t>=g.charge?.look.target);shootingUp(g);
  ready(g);assert.equal(g.score[0],2);assert.equal(g.match.freeThrows.left,1);
+ assert.equal(g.period.left,atWhistle);
  g.rng=()=>.99;
  shootingDown(g);shootingUp(g);
  until(g,()=>g.mode==='rebound'||g.mode==='inbound');
  assert.equal(g.score[0],2);assert.ok(g.events.includes('free throw missed'));
  if(g.mode==='rebound')assert.equal(g.match.deadRebound,true);
+});
+test('interrupting a whistled gather awards the free throws without a stuck clock',()=>{
+ const g=game();
+ shootingDown(g,'jumper');
+ assert.ok(g.charge);assert.ok(assessFoul(g,5,0,'shooting',2));
+ const atWhistle=g.period.left;
+ tick(g,STEP);
+ assert.ok(cancelShot(g));assert.equal(g.match.pendingFoul,null);
+ assert.equal(g.match.freeThrows.total,2);
+ ready(g);assert.equal(g.period.left,atWhistle);
 });
 test('away free throws run without player input and then return to live possession',()=>{
  const g=game(1);

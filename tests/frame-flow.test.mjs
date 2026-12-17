@@ -45,3 +45,47 @@ test('analytic limb normals are outward, normalized and agree on the UV seam',()
  const a=new T.Vector3().fromBufferAttribute(n,0),z=new T.Vector3().fromBufferAttribute(n,1);
  assert.ok(a.z<-.98&&a.y<0&&Math.abs(a.length()-1)<1e-6&&a.distanceTo(z)<1e-6);
 });
+
+test('stable near 30 Hz keeps or recovers detail; irregular doubled gaps lower it',()=>{
+ const stable=makeBudget();stable.level=1;
+ for(let n=0;n<240;n++)observeFrame(stable,34.5);
+ assert.equal(stable.level,0);
+ for(const ms of [16.67,33.33]){
+  const jitter=makeBudget();
+  for(let n=0;n<180;n++)observeFrame(jitter,n%5===4?2*ms:ms);
+  assert.ok(jitter.level>0);
+ }
+});
+
+test('the ball, velocity, crossover, and gather advance on the same render clock',()=>{
+ const plan={},p={x:0,z:0,jump:0,face:0,vx:4,vz:1,vy:0,cross:.24,crossPlan:plan};
+ const charge={i:0,t:.10},g={mode:'live',handler:0,time:1,players:[p],charge};
+ const last=captureFrame(g,{x:0,y:.2,z:0});
+ Object.assign(p,{x:.03,z:.01,vx:3,vz:.5,cross:.23});
+ g.time+=1/120;charge.t+=1/120;
+ const s=presentFrame(g,{x:.04,y:.25,z:0},last,.5);
+ assert.equal(s.g.players[0].vx,3.5);assert.equal(s.g.players[0].cross,.235);
+ assert.equal(s.g.players[0].crossPlan,plan);assert.equal(s.g.players[0].x,.015);
+ assert.ok(Math.abs(s.g.charge.t-(.1+1/240))<1e-12);assert.equal(s.ball.y,.225);
+ assert.equal(p.cross,.23);assert.ok(Math.abs(charge.t-(.1+1/120))<1e-12);
+ p.crossPlan={};p.cross=.33;
+ assert.equal(presentFrame(g,{x:0,y:0,z:0},last,.5).g.players[0].cross,.33,'never blend the old crossover into a new one');
+});
+
+test('a finish preview advances between its 120-Hz updates at slower replay speeds',async()=>{
+ const {startReplay,stepReplay}=await import('../dist/finish-replay.mjs');
+ const {ballAt,STEP}=await import('../dist/rules.mjs');
+ for(const kind of ['shot','layup','dunk']){
+  const rep=startReplay(kind);let previous=-1,advancing=0,interpolated=0;
+  for(let i=0;i<496;i++){
+   const g=stepReplay(rep,STEP/4),s=presentFrame(g,ballAt(g),rep.previous,rep.carry/STEP);
+   const t=s.g.time;
+   if(rep.previous&&g.mode!=='over'){
+    if(t>previous+1e-8)advancing++;
+    if(t>rep.previous.time+1e-8&&t<g.time-1e-8)interpolated++;
+   }
+   previous=t;
+  }
+  assert.ok(advancing>400&&interpolated>310,kind+' '+advancing+' '+interpolated);
+ }
+});

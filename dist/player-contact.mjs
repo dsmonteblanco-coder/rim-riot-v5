@@ -32,6 +32,15 @@ function court(p,far){
  p.x=clip(p.x,-xe,xe);
  p.z=clip(p.z,-ze,far+ze);
 }
+// Distance a center can move along the contact normal before a wall
+// clips one coordinate. Work in meters along the normal, not each axis
+// independently; a corner must not absorb the overlap correction.
+function normalRoom(p,nx,nz,far){
+ const xe=p.apron?7.78:7.04,ze=p.apron?6.77:6.10;
+ const x=nx>1e-9?(xe-p.x)/nx:nx< -1e-9?(-xe-p.x)/nx:Infinity;
+ const z=nz>1e-9?(far+ze-p.z)/nz:nz< -1e-9?(-ze-p.z)/nz:Infinity;
+ return Math.max(0,Math.min(x,z));
+}
 // Solve all contacts symmetrically. No bounce: a chest absorbs the normal
 // velocity, while the driver still has the lateral speed to go around it.
 export function solvePlayerContacts(players,dt,far,on=-1){
@@ -84,7 +93,11 @@ export function hardSeparate(players,far){
    const radius=(supportRadius(a,nx,nz)+supportRadius(b,nx,nz))*(1-.36*height);
    const over=radius-.02-d;if(over<=0)continue;
    const ma=mass(a),mb=mass(b),aw=mb/(ma+mb),bw=1-aw;
-   a.x-=nx*over*aw;a.z-=nz*over*aw;b.x+=nx*over*bw;b.z+=nz*over*bw;court(a,far);court(b,far);moved=true;
+   const roomA=normalRoom(a,-nx,-nz,far),roomB=normalRoom(b,nx,nz,far);
+   let dA=Math.min(roomA,over*aw),dB=Math.min(roomB,over*bw);
+   dA=Math.min(roomA,over-dB);dB=Math.min(roomB,over-dA);
+   if(dA+dB<1e-8)continue;
+   a.x-=nx*dA;a.z-=nz*dA;b.x+=nx*dB;b.z+=nz*dB;court(a,far);court(b,far);moved=true;
   }
   if(!moved)break;
  }

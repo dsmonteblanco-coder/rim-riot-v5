@@ -1,3 +1,4 @@
+import {finishGripTargets,gripTargets,solveGrip} from './tutorial-shot-grip.mjs';
 // Round 3: Rim Riot v2 hooper rig (hooper.glb, jersey-fixed 93591f0e) driving v5 players.
 // Keeps the v5 athlete as a fallback until the model loads (and if it fails).
 import * as T from './vendor/three.module.min.js';
@@ -8,8 +9,15 @@ import { applyMx2, applyBb, applyUal, applyMocap, nativeMocap, MOCAP } from './h
 import { createAthlete as createV5, poseAthlete as poseV5 } from './athlete.mjs';
 import { armInit, alignHinge, limitArm, rateLimit, storePose } from './arm-limits.mjs';
 import { prepJersey, prepShorts, kitMaterial, setKitColors } from './kit-look.mjs';
-import { shotScrub, RELEASE } from './shot-timing.mjs';
+import { shotScrub } from './shot-timing.mjs';
+import {visiblePose, startPoseBlend, stepPose, rememberAthleteBind} from './pose-playback.mjs';
+import {skinnedShotAction} from './shot-recovery.mjs';
+import {GUARD_TAKE, GUARD_REBUILD, guardRebuildClips, fitGuardCapture, chooseGuardCapture, guardCaptureEnvelope, readGuardTrack} from './guard-capture.mjs';
+import { usesSprintClip } from './sprint-stride.mjs';
+import {applyPilotShell,stabilizeMercerTrims} from './player-pilot.mjs';
 import { COURT_MIRROR } from './ball-physics.mjs';
+import { gatherEntry } from './rules.mjs';
+import { cradleBlend } from './ball-presentation.mjs';
 import { BALL_PATHS } from './ball-paths.mjs';
 import { RK_YAW, faceForward } from './rk-facing.mjs';
 // Round 19: asset version so phones never mix a cached rig / clip from an older build with new code.
@@ -51,6 +59,25 @@ export const hooperReady = (() => {
     if (!/[?&]rk=0/.test(location.search)) {
       await Promise.all(RKCLIPS.map(n => rl.loadAsync('./assets/v2/mocap/rk/' + n + '.glb' + AV).then(y => { nativeMocap(g.scene, y, clips, {}, n); if (clips[n]) faceForward(g.scene, clips[n], RK_YAW[n] || 0); }).catch(e => console.warn('rk', n, e))));
     }
+    // This public build contains only calibrated rotations for the game
+    // skeleton, not CMU source files or a replacement skin/pose root.
+    if(new URLSearchParams(location.search).get('take')==='cmu') try {
+      const data=await fetch('./assets/v2/mocap/'+GUARD_TAKE+'.json'+AV).then(r=>r.json());
+      const guardFit=fitGuardCapture(data,data.duration);
+      const known=new Set();g.scene.traverse(o=>{if(o.isBone)known.add(o.name);});
+      const candidates=readGuardTrack(data,known);
+      if(!guardFit||!candidates)throw new Error('invalid guard capture export');
+      lib.guardFit=guardFit;lib.guardTracks=candidates;
+    } catch(e) { console.warn('CMU guard motion unavailable; using baseline',e); }
+    const guardParams=new URLSearchParams(location.search);
+    if(guardParams.get('rebuild')==='1'&&guardParams.get('view')==='guard')try{
+      const data=await fetch('./assets/v2/mocap/'+GUARD_REBUILD+'.json'+AV).then(r=>r.json());
+      const fit=fitGuardCapture(data,data.duration);
+      const known=new Set();g.scene.traverse(o=>{if(o.isBone)known.add(o.name);});
+      const rebuilt=guardRebuildClips(data,known);
+      if(!fit||!rebuilt)throw new Error('invalid full-body guard capture');
+      Object.assign(clips,rebuilt);lib.guardRebuildFit=fit;
+    }catch(e){console.warn('Full-body guard capture unavailable; using baseline',e);}
     // Round 7: keep only rotations (+ Hips.position) so the athletic bone proportions below are not overwritten.
     for (const c of Object.values(clips)) c.tracks = c.tracks.filter(t => t.name.endsWith('.quaternion') || t.name === 'mixamorigHips.position');
     measureGait(g.scene, clips);
@@ -150,6 +177,20 @@ function skinFallback(a) {
   for (const [c, v] of a._v5vis || []) c.visible = v; if (a.skin?.mesh) a.skin.mesh.visible = true; a.hooper = null;
 }
 
+// Retain the skeleton, weights and court scale. Prepare one reusable geometry
+// per mesh, not ten copies of the same sculpt at asset load.
+const rosterFitMeshes=new Map();
+const rosterFitQuery=new URLSearchParams(location.search);
+const applyRosterFit=(model)=>{
+ if(!rosterFitMeshes.size){
+  applyPilotShell(model,{search:'?rebuild=1&fit=balanced',mercer:true});
+  model.traverse(o=>{if(o.userData.pilotShell==='rebuild')rosterFitMeshes.set(o.name,o.geometry);});
+ }else model.traverse(o=>{
+  const geo=rosterFitMeshes.get(o.name);
+  if(o.isSkinnedMesh&&geo){o.geometry=geo;o.userData.pilotShell='rebuild';}
+ });
+};
+
 export function createAthlete(scene, away, number, teamOverride) {
   const a = createV5(scene, away, number);
   a.hooper = null; a._index = counter++;
@@ -158,7 +199,13 @@ export function createAthlete(scene, away, number, teamOverride) {
     if (!L) return;
     const model = cloneSkeleton(L.scene);
     const idx = a._index ?? 0;
-    dressKit(model, team, idx); const rec = { model, team }; dressed.push(rec);
+    const variant=idx===0&&(rosterFitQuery.has('rebuild')||rosterFitQuery.has('player'));
+    const fitRoster=team!==2&&rosterFitQuery.get('body')!=='classic'&&!variant;
+    if(fitRoster)applyRosterFit(model);
+    else if (idx===0) applyPilotShell(model,{search:location.search,mercer:true});
+    dressKit(model, team, idx);
+    if(idx===0||fitRoster)stabilizeMercerTrims(model);
+    const rec = { model, team }; dressed.push(rec);
     a.root.add(model);
     // hide the v5 procedural body, keep the root, shadow and placement
     a._v5vis = a.root.children.filter(c => c !== model).map(c => [c, c.visible]);
@@ -168,8 +215,9 @@ export function createAthlete(scene, away, number, teamOverride) {
     const actions = {};
     for (const [n, c] of Object.entries(L.clips)) actions[n] = mixer.clipAction(c);
     const bones = []; model.traverse(o => { if (o.isBone) bones.push(o); });
-    a.hooper = { model, mixer, actions, bones, current: null, team, oneShot: 0 }; rec.h = a.hooper;
+    a.hooper = { model, mixer, actions, bones, guardFit:L.guardFit, guardTracks:L.guardTracks, guardRebuildFit:L.guardRebuildFit, clearanceFit:idx===0&&new URLSearchParams(location.search).get('rebuild')==='1', current: null, team, oneShot: 0 }; rec.h = a.hooper;
     athleticBuild(a.hooper);
+    rememberAthleteBind(a.hooper);
     play(a.hooper, 'idle', .01);
     try { numberPatches(a.hooper, number, team, scene); } catch (e) { console.warn('numbers', e); }
   });
@@ -195,10 +243,11 @@ function numberPatches(h, number, team, root) {
   if (!number || typeof document === 'undefined') return;
   const spine = h.bones.find(o => o.name === 'mixamorigSpine2'); if (!spine) return;
   const mats = []; h.nums = [];
+  const addedDepth=h.model.getObjectByName('RR_Jersey')?.userData.pilotShell==='rebuild' ? .032 : 0;
   for (const [side, depth, size, dy] of KITLOOK ? [[1, .122, .12, -.085], [-1, .118, .2, .0]] : [[1, .118, .15, -.02], [-1, .112, .22, .02]]) {
     const m = new T.MeshBasicMaterial({ map: numberTexture(number, lumHex(kits[team].primary) < .45, KITLOOK ? team : null), alphaTest: .5, polygonOffset: true, polygonOffsetFactor: -2 });
     const q = new T.Mesh(new T.PlaneGeometry(size, size), m); q.frustumCulled = false; q.name = 'RR_Number'; q.visible = false;
-    root.add(q); h.nums.push({ q, side, depth, dy }); mats.push(m);
+    root.add(q); h.nums.push({ q, side, depth:depth+addedDepth, dy }); mats.push(m);
   }
   h.numSpine = spine; h.numMats = mats; h.numKey = number;
 }
@@ -220,28 +269,39 @@ function play(h, name, fade = .18, once = false) {
   const next = h.actions[name] || h.actions.idle; if (!next) return;
   if (h.current === next && !once) return;
   const LOCO = /^(ual_|cmu_|mx_)?(walk|run|sprint|jog|back|side|side_m|strafe_l|strafe_r)$/, prev = h.current;
-  next.reset(); next.enabled = true;
+  const from=visiblePose(prev,h.poseBlend), returning=(from.get(next)??0)>0;
+  if(!returning)next.reset();
+  next.enabled = true;
   // Round 10a: walk/run/sprint swap at the same point of the stride (normalized phase), so feet don't pop.
   // Round 16: phase sync on the measured left-foot lift-off of each cycle (not raw normalized time), so the
   // same foot is in the air before and after the switch whatever clip family it comes from.
-  if (!once && prev && LOCO.test(name) && LOCO.test(prev.getClip().name)) { const pn = prev.getClip().name, d0 = prev.getClip().duration || 1, ph = ((prev.time % d0 + d0) % d0) / d0 - (GPH[pn] || 0) + (GPH[name] || 0); next.time = (ph - Math.floor(ph)) * next.getClip().duration; }
+  if (!returning && !once && prev && LOCO.test(name) && LOCO.test(prev.getClip().name)) { const pn = prev.getClip().name, d0 = prev.getClip().duration || 1, ph = ((prev.time % d0 + d0) % d0) / d0 - (GPH[pn] || 0) + (GPH[name] || 0); next.time = (ph - Math.floor(ph)) * next.getClip().duration; }
   if (once) { next.setLoop(T.LoopOnce, 1); next.clampWhenFinished = true; } else next.setLoop(T.LoopRepeat, Infinity);
   // Round 16: inertialization between locomotion/idle states: switch at once, then decay the pose offset
   // (old pose - new pose) to zero over ~0.24 s. No two-clip average, so no mushy mid-blend poses or foot slide.
   const INL = /^(idle|(ual_|cmu_|mx_)?(walk|run|sprint|jog|back|side|side_m|strafe_l|strafe_r)|slide_[lr])$/;
-  if (INERT && !once && prev && prev !== next && h.st && INL.test(name) && INL.test(prev.getClip().name)) { prev.stop(); h.inert = { t: 0, T: Math.max(.2, fade * .8), off: null }; }
-  else if (h.current && h.current !== next) { h.inert = null; next.crossFadeFrom(h.current, fade, false); }
+  if (INERT && !once && prev && prev !== next && h.st && INL.test(name) && INL.test(prev.getClip().name)) {
+    for(const a of from.keys()) if(a!==next)a.stop();
+    next.setEffectiveWeight(1);h.poseBlend=null;
+    h.inert = { t: 0, T: Math.max(.2, fade * .8), off: null };
+  } else if (prev && prev !== next) {
+    // The visible pose includes any live inertial offset, not just mixer
+    // clip weights. Let the old offset finish decaying across this blend.
+    h.poseBlend=startPoseBlend(next,from,fade);
+  }
   next.play(); h.current = next;
 }
 
 const mix = (a,b,t)=>a+(b-a)*t;
 export function poseAthlete(a, p, g, i, dt, ballAt) {
+  let resetRecovery=false;
   if (SKIN_BAD && a.hooper) skinFallback(a);
   if (!a.hooper) poseV5(a, p, g, i, dt, ballAt);
   else {
     // Round 4: the v5 body is hidden under the hooper, so only do v5's placement
     // (smoothing, facing, jump, shadow) and skip its per-vertex body deformation.
     const teleport = a.drawX == null || Math.hypot(p.x - a.drawX, p.z - a.drawZ) > 1.3;
+    resetRecovery=teleport;
     const f = teleport ? 1 : 1 - Math.exp(-37 * dt);
     a.drawX = (a.drawX ?? p.x) + (p.x - (a.drawX ?? p.x)) * f; a.drawZ = (a.drawZ ?? p.z) + (p.z - (a.drawZ ?? p.z)) * f;
     const y0 = a.yaw ?? p.face, dy = Math.atan2(Math.sin(p.face - y0), Math.cos(p.face - y0));
@@ -260,12 +320,31 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   const speed = Math.hypot(p.vx || 0, p.vz || 0);
   const team = i >= 5 ? 1 : 0;
   const onBall = g.handler === i && g.team === team && !g.pass && !g.flight && !g.loose;
-  const act = p.action;
+  const act = skinnedShotAction(h,p,speed,resetRecovery);
+  const recovering=!!h.recoveredShot;
   let want = 'idle', once = false;
   const has = n => !!h.actions[n]; const CROSS_T = .34;
-  const L = p.hand < 0 ? '_l' : '';
+  const shotSource=act?.sourceAction??act;
+  if(!act||h.crossPullSource!==shotSource&&(!p.moveShot||p.moveShot.plan!==h.crossPullPlan)){
+    h.crossPullSource=h.crossPullPlan=null;
+  }
+  const charge=g.charge?.i===i?g.charge:null;
+  if(shotSource&&charge?.linkedGather)
+    h.crossPullPlan=p.moveShot?.plan;
+  if(h.crossPullPlan&&p.moveShot?.plan===h.crossPullPlan)h.crossPullSource=shotSource;
+  // The gameplay sign is a local X direction. Native takes use anatomical
+  // names; positive court-local X is the left shoulder on this rig.
+  const linkedPull=!!h.crossPullSource;
+  const linkedFinish=!!act?.motionHand;
+  const L = (linkedPull||linkedFinish ? (act?.motionHand??p.hand) > 0 : p.hand < 0) ? '_l' : '';
   let scrub = null;
-  if (act && /jumper|pull-up|layup|dunk|free throw/.test(act.kind)) {
+  const rebuild=chooseGuardCapture(g,i,h.guardRebuildFit);
+  const guardTake=rebuild?null:chooseGuardCapture(g,i,h.guardFit);
+  if(rebuild){
+    want=rebuild.clip.replace(GUARD_TAKE,GUARD_REBUILD);scrub=rebuild.time;
+    // Retimed to simulation release, not a second motion or ball clock.
+    h.shot??={};h.shot.s=scrub;h.shot.hold=!!act&&!act.released;
+  }else if (act && /jumper|pull-up|layup|dunk|free throw/.test(act.kind)) {
     const k = /dunk/.test(act.kind) ? 'dunk' : /layup/.test(act.kind) ? 'lay' : 'jump';
     // Stage 1: Rohr mocap shots. Jumpers from 3-point range use the three-point take; free throws the FT take (knee dip).
     const rk = k !== 'jump' ? 'rk_' + k : /free throw/.test(act.kind) ? 'rk_ft' : Math.hypot(p.x, p.z - ((p.z > COURT_MIRROR / 2) ? COURT_MIRROR + 5.25 : -5.25)) >= 6.75 ? 'rk_three' : 'rk_jump';
@@ -309,7 +388,7 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     }
   }
   // Round 11: gait thresholds with hysteresis (no flicker between clips) and a jog band so walk never plays at 2x.
-  else if (speed > (h.gait === 'sprint' ? 4.2 : 4.8)) want = 'sprint';
+  else if (usesSprintClip(speed, h.gait, p.sprintIntent)) want = 'sprint';
   else if (speed > (h.gait === 'run' || h.gait === 'sprint' ? 1.45 : 1.9)) want = 'run';
   else if (speed > (h.gait === 'idle' ? .45 : .25)) want = onBall && speed < (h.gait === 'walk' ? .55 : .75) ? dribClip(has, p) : 'walk'; // round 19: a moving dribbler walks (the Rohr dribble is a standing take: legs slid)
   else if (onBall) want = dribClip(has, p);
@@ -346,7 +425,9 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     else if (want === 'sprint' && ok('mx_sprint')) mo = 'mx_sprint';
   }
   const clipW = useUal ? UALMAP[want] : mo || want;
-  play(h, clipW, isMocapClip(clipW) && /slide|strafe|rk_def/.test(h.current?.getClip().name || '') ? .4 : /^rk_(xo|btb|btl)/.test(clipW) || /^rk_(xo|btb|btl)/.test(h.current?.getClip().name || '') ? .22 : isMocapClip(clipW) ? .26 : clipW.startsWith('bb_') && !clipW.startsWith('bb_xo') ? .3 : loco(want) && loco(h.gait) ? .3 : (want === 'idle' && loco(h.gait)) || (loco(want) && h.gait === 'idle') ? .34 : .2);
+  const leavingShot=recovering&&/^(bb_|rk_)(jump|three|lay|dunk|ft)/.test(h.current?.getClip().name||'');
+  const leavingRebuild=h.current?.getClip().name.startsWith(GUARD_REBUILD)&&!rebuild;
+  play(h, clipW, rebuild ? .14 : leavingRebuild ? .19 : leavingShot ? .14 : isMocapClip(clipW) && /slide|strafe|rk_def/.test(h.current?.getClip().name || '') ? .4 : /^rk_(xo|btb|btl)/.test(clipW) || /^rk_(xo|btb|btl)/.test(h.current?.getClip().name || '') ? .22 : isMocapClip(clipW) ? .26 : clipW.startsWith('bb_') && !clipW.startsWith('bb_xo') ? .3 : loco(want) && loco(h.gait) ? .3 : (want === 'idle' && loco(h.gait)) || (loco(want) && h.gait === 'idle') ? .34 : .2);
   h.gait = loco(want) || want === 'idle' ? want : 'other';
   const cur = h.current;
   if (cur) {
@@ -362,15 +443,24 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   // Round 16: restore the clean clip pose (s.lc, before inertialization) — the mixer skips bones whose value it
   // already wrote, so restoring an offset pose would compound the inertialization offset frame after frame.
   if (h.st) { const s = h.st, src = s.lc || s.lq; for (let k = 0; k < s.lb.length; k++) s.lb[k].quaternion.copy(src[k]); s.hips.position.copy(s.hc || s.hp); }
-  // Round 7: advance the mixer by dt (not 0) while scrubbing, otherwise the crossfade into the shot clip never
-  // progressed and the shot/layup/crossover mocap stayed blended under the previous clip.
-  if (scrub != null && h.current) { const e = Math.min(dt, .05); h.current.time = Math.max(0, Math.min(scrub, h.current.getClip().duration) - e); h.mixer.update(e); }
-  else h.mixer.update(Math.min(dt, .05));
+  // Restore candidate-only joints too: Three can skip reapplying an
+  // unchanged sample after the last frame's presentation correction.
+  if(h.guardTracks&&!h.guardJoints){
+    h.guardJoints=new Map(h.bones.map(b=>[b.name,b]));
+    const managed=new Set(h.st?.lb??[]);
+    h.captureClean=h.guardTracks[GUARD_TAKE].map(([name])=>h.guardJoints.get(name))
+      .filter(b=>!managed.has(b)).map(b=>[b,b.quaternion.clone()]);
+  }
+  for(const [b,q] of h.captureClean??[])b.quaternion.copy(q);
+  // Fade time and authored pose time are independent clocks.
+  stepPose(h,dt,scrub);
+  for(const [b,q] of h.captureClean??[])q.copy(b.quaternion);
   if (h.st) { const s = h.st; s.lc ??= s.lb.map(b => b.quaternion.clone()); s.hc ??= s.hips.position.clone(); for (let k = 0; k < s.lb.length; k++) s.lc[k].copy(s.lb[k].quaternion); s.hc.copy(s.hips.position); }
   if (h.inert && h.st) inertialize(h, dt);
+  const guardWeight=guardTake ? applyGuardReference(h,guardTake,g.time-g.drill.crossAt) : 0;
   if (/strafe/.test(h.current?.getClip().name || '')) trunkLimit(h, .24); // round 17: the Mixamo strafe walk sways ~25 deg; cap the side bend
   if (h.st) { const s = h.st; for (let k = 0; k < s.lb.length; k++) s.lq[k].copy(s.lb[k].quaternion); s.hp.copy(s.hips.position); }
-  followThrough(h, act, want);
+  if(!rebuild)followThrough(h, act, want, dt);
   let bend = 0; // target knee-bend (rad at the hip) for the athletic stance layer
   if (p.tipCrouch && p.jump <= .05) bend = .5; // round 18: centers square up in a crouch for the jump ball
   else if (!act && p.jump <= .05 && !(p.cross > .02)) {
@@ -381,14 +471,21 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
     else if (loco(want)) bend = .05 + .08 * cl((speed - 1.5) / 4, 0, 1); // round 15: knees and hips sink with speed
   }
   else if (!act && p.jump > .001 && p.jump < .14 && (p.vy || 0) > 0) bend = .42 * (1 - p.jump / .14); // round 15: push-off from a gathered crouch
-  stance(h, bend, dt);
-  lean(h, a, p, g, dt, speed, sliding, !!act || p.jump > .05 || p.cross > .02 || /^(bb_|rk_)/.test(h.current?.getClip().name || ''));
+  stance(h, rebuild?0:bend, dt);
+  // life() adds posture to this frame's root. A driven capture must
+  // start from a fresh root too, rather than adding to yesterday's tilt.
+  if(rebuild)h.model.rotation.set(0,0,0);
+  else lean(h, a, p, g, dt, speed, sliding, !!act || p.jump > .05 || p.cross > .02 || /^(bb_|rk_)/.test(h.current?.getClip().name || ''));
   life(h, a, p, g, i, dt, speed, want, act, ballAt);
-  const armMode = p.tipReach ? 'tip' : !act && p.jump > .05 && g.team !== team ? 'contest' : !act && p.handUp && g.team !== team && p.jump <= .05 && !h.back ? 'handup' : act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
-  if (QAON) h.qa = { act: act?.kind || '', want, armMode, onBall, cross: (p.cross || 0) > .02, jump: +(p.jump || 0).toFixed(2), handUp: !!p.handUp, guard: (p.guard || 0) > .05, def: g.team !== team, pass: g.pass ? (g.pass.from === i ? 'from' : g.pass.to === i ? 'to' : '') : '', mode: g.mode, tip: !!g.match?.tip };
+  const armMode = rebuild ? '' : p.tipReach ? 'tip' : !act && p.jump > .05 && g.team !== team ? 'contest' : !act && p.handUp && g.team !== team && p.jump <= .05 && !h.back ? 'handup' : act || p.jump > .05 || p.cross > .02 || onBall ? '' : (want === 'walk' || want === 'run' || want === 'sprint') ? want : (sliding || (g.team !== team && p.guard > .05)) ? 'guard' : want === 'idle' ? 'idle' : '';
+  if (QAON) h.qa = { act: act?.kind || '', want, clip: h.current?.getClip()?.name ?? null, armMode, onBall, cross: (p.cross || 0) > .02, jump: +(p.jump || 0).toFixed(2), handUp: !!p.handUp, guard: (p.guard || 0) > .05, def: g.team !== team, pass: g.pass ? (g.pass.from === i ? 'from' : g.pass.to === i ? 'to' : '') : '', mode: g.mode, tip: !!g.match?.tip };
   armsAndFeet(h, a, p, dt, armMode);
   if (p.tipReach && typeof ballAt === 'function' && h.st?.armRig) tipContact(h, a, p, g, ballAt, dt); // round 19: reaching hand meets the toss
-  footLock(h, a, p, dt, !act && !(p.jump > .05) && !p.moveShot && !p.finishFlow && !/^(bb_|rk_(?!drib))/.test(h.current?.getClip().name || '')); // round 21: the standing dribble locks feet too
+  // Keep the low planted shoe through the beginning of a moving shot.
+  // Let the capture take over as soon as the actual takeoff starts.
+  const groundedPull = !linkedPull && !!p.moveShot && p.moveShot.age < p.moveShot.plan.takeoffAt;
+  const captureSupport=!!rebuild&&p.jump<.012&&(p.vy??0)<=.10;
+  footLock(h, a, p, dt, captureSupport||!act && !(p.jump > .05) && !p.moveShot && !p.finishFlow && !/^(bb_|rk_(?!drib))/.test(h.current?.getClip().name || ''), groundedPull); // standing dribble also locks feet
   kneeLimit(h); // round 17: hinge limit, no hyperextended knees after blending/inertialization
   // Round 18: arm joint limits on every pose; then no bone turns faster than RATE_MAX from the last shown pose
   // (clip switches, layer on/off, IK release can't pop), limits again, then the ball-hand IK (itself limited).
@@ -396,20 +493,81 @@ export function poseAthlete(a, p, g, i, dt, ballAt) {
   if (AR) for (const S of AR.sides) if (S.lim) limitArm(S, S.chestF);
   ballContact(h, a, p, g, i, team, act, ballAt, dt);
   rimHang(h, a, p, act, dt);
-  if (h.st && !NORATE && h.st.rl) { rateLimit(h.st.lb, h.st.rl, dt, h.rateMax || RATE_MAX, false); if (AR) for (const S of AR.sides) if (S.lim) limitArm(S, S.chestF); if (a.ballOverride && a.ballFix) { h.model.updateMatrixWorld(true); a.ballFix(); } }
+  if (h.st && !NORATE && h.st.rl) {
+    // The hand solve above is already constrained. Clamping it again
+    // after the final blend can cause an elbow-plane flip in one frame.
+    if((h.moveHandGrace>0||linkedPull||h.pullRecover>0)&&AR) {
+      rateLimit(h.st.lb,h.st.rl,dt,h.rateMax||RATE_MAX,false);
+      const arm=AR.sides.flatMap(S=>[S.sh,S.el,S.hd]),prev=arm.map(b=>h.st.rl[h.st.lb.indexOf(b)]);
+      // Dampen the short, rapid wrist/elbow reversals that can survive
+      // a speed cap when the reach and clip disagree about the next pose.
+      const k=1-Math.exp(-Math.min(dt,.05)/.029);
+      arm.forEach((b,i)=>{if(prev[i])b.quaternion.copy(prev[i].clone().slerp(b.quaternion,k));});
+      rateLimit(arm,prev,dt,10,false);
+    } else {
+      rateLimit(h.st.lb,h.st.rl,dt,h.rateMax||RATE_MAX,false);
+      if(AR)for(const S of AR.sides)if(S.lim)limitArm(S,S.chestF);
+    }
+    if(a.ballOverride&&a.ballFix){h.model.updateMatrixWorld(true);a.ballFix();}
+  }
+  if((linkedPull||linkedFinish)&&charge&&AR&&typeof ballAt==='function'&&!rebuild&&tutorialGripEnabled(g)){
+    const b=ballAt(g);
+    if(b){
+      const grip=(linkedFinish?finishGripTargets:gripTargets)(new T.Vector3(b.x,b.y,b.z),a.yaw,p.hand,gatherEntry(charge),charge.t/charge.look.target,charge.look.kind);
+      solveGrip(AR.sides.find(S=>S.sg===p.hand),grip.shoot,grip.shootPole,grip.shootWeight);
+      solveGrip(AR.sides.find(S=>S.sg!==p.hand),grip.guide,grip.guidePole,grip.guideWeight+(grip.guidePeel??0));
+    }
+  }
+  // Keep the guide hand in its own shoulder lane after the ball has left.
+  // Fade this one-sided constraint before the landing-to-run handoff.
+  if(linkedPull&&act?.released&&AR&&!rebuild&&tutorialGripEnabled(g)){
+    const shooting=AR.sides.find(S=>S.sg===p.hand),guiding=AR.sides.find(S=>S.sg!==p.hand);
+    if(shooting?.mid&&guiding?.mid){
+      const side=new T.Vector3(Math.cos(a.yaw)*guiding.sg,0,-Math.sin(a.yaw)*guiding.sg);
+      const actual=guiding.mid.getWorldPosition(new T.Vector3());
+      const gap=actual.clone().sub(shooting.mid.getWorldPosition(new T.Vector3())).dot(side);
+      const shift=cl(.205-gap,0,.34);
+      const target=actual.clone().addScaledVector(side,shift);
+      target.y-=shift*.45;
+      solveGrip(guiding,target,side.clone().add(new T.Vector3(0,-.67,0)),.97*(1-ss(.12,.34,act.age))*ss(.006,.045,act.age));
+    }
+  }
+  // Apply the toe pivot after bone-rate limits; otherwise they unplant it.
+  if(rebuild)fitGuardPlant(h,g.time-g.drill.crossAt,captureSupport);
+  else h.rebuildPlant=null;
+  h.pullRecover=linkedPull?.34:Math.max(0,(h.pullRecover??0)-dt);
+  if(linkedPull&&!rebuild&&p.moveShot)fitPullupSupport(h,p.moveShot,p.hand);
+  else h.pullSupport=null;
   a.ballFix = null;
-  if (a.ballOverride && holderOf(g) === i) { RELEASE.pos = { x: a.ballOverride.x, y: a.ballOverride.y, z: a.ballOverride.z }; RELEASE.i = i; RELEASE.time = g.time ?? 0; } // round 18: shots launch from here
   if (h.st) storePose(h.st.lb, h.st.rl ??= []);
   if (QAON && h.qa) { // round 18 QA: shot clip time, ball-in-hands flag and the drawn ball's gap to the nearest palm
     h.qa.scrub = h.shot?.s ?? null; h.qa.hold = !!(act && h.shot?.hold); h.qa.ballGap = null;
     const A2 = h.st?.armRig; if (a.ballOverride && A2) { h.model.updateMatrixWorld(true); let m = 9; for (const S of A2.sides) { const pc = S.hd.getWorldPosition(new T.Vector3()).add(palmOffset(S)); m = Math.min(m, pc.distanceTo(a.ballOverride)); } h.qa.ballGap = +(m - BR).toFixed(3); h.qa.ball = [a.ballOverride.x, a.ballOverride.y, a.ballOverride.z]; }
     h.qa.hang = +(h.hangW || 0).toFixed(2);
+    h.qa.rebuild = rebuild ? {name:clipW,time:rebuild.time,weight:h.current.getEffectiveWeight()} : null;
+    h.qa.capture = guardWeight > 0 ? {name:guardTake.clip,time:guardTake.time,weight:guardWeight} : null;
+    h.model.userData.motionQA = h.qa;
   }
   placeNumbers(h, a);
   // bone-scale reset: clips never carry scale, but keep every bone at its bind scale.
   for (const b of h.bones) if (b.scale.x !== 1 || b.scale.y !== 1 || b.scale.z !== 1) b.scale.set(1, 1, 1);
   // v2 v4d4 fix: renormalize bone rotations so non-unit quaternions can't inflate limbs.
   for (const b of h.bones) b.quaternion.normalize();
+}
+
+// Keep live locomotion feet, sim-owned root and the existing ball IK.
+// One continuous upper-body sample feeds both mirrored sides.
+function applyGuardReference(h,take,elapsed){
+ const amount=guardCaptureEnvelope(elapsed);
+ if(!amount)return 0;
+ const q=new T.Quaternion();
+ for(const [name,sample] of h.guardTracks[take.clip]){
+  const b=h.guardJoints.get(name);
+  const scale=/Spine|Neck|Head/.test(name)?.28:.58;
+  q.fromArray(sample.evaluate(take.time)).normalize();
+  b.quaternion.slerp(q,amount*scale);
+ }
+ return amount;
 }
 
 export { setBenchmarkSkin } from './athlete.mjs';
@@ -595,9 +753,9 @@ function stance(h, target, dt) {
   // hinge the chest forward a little so the weight stays over the feet
   if (h.fx) for (const sp of h.fx.sp) { _q.setFromAxisAngle(sp.x, a * .28); sp.b.quaternion.premultiply(_q); }
 }
-function followThrough(h, act, want) {
+function followThrough(h, act, want, dt) {
   const s = h.st; if (!s) return;
-  if (!act || !/jumper|pull-up|free throw/.test(act.kind) || !/^(bb_|rk_)/.test(want)) { if (s.ft) s.ft.w = Math.max(0, s.ft.w - .12); if (!s.ft || s.ft.w <= 0) { s.ft = null; return; } }
+  if (!act || !/jumper|pull-up|free throw/.test(act.kind) || !/^(bb_|rk_)/.test(want)) { if (s.ft) s.ft.w = Math.max(0, s.ft.w - 7.2 * dt); if (!s.ft || s.ft.w <= 0) { s.ft = null; return; } }
   else {
     const since = act.released ? act.age - (act.releaseTime > 0 ? act.releaseTime : .5) : -1;
     if (since < .1) { if (s.ft && since < 0) s.ft = null; return; }
@@ -689,7 +847,9 @@ function armsAndFeet(h, a, p, dt, mode) {
   h.model.position.y = 0; h.model.updateMatrixWorld(true);
   if (!A.fb) { const iy = 1 / (a.root.scale.y || 1); A.fb = A.feet.map(f => f ? f.getWorldPosition(_v).y - a.root.position.y : 0); A.lo0 = Math.min(...A.fb); }
   const k = 1 - Math.exp(-(mode === 'idle' || mode === 'guard' || mode === 'handup' ? 12 : 30) * dt);
-  A.w += ((mode ? 1 : 0) - A.w) * (1 - Math.exp(-10 * dt));
+  // Recover with the clip first; do not layer a full gait arm swing over the last release frame.
+  const recoveryArmWeight=h.recoveredShot&&h.poseBlend ? cl(h.poseBlend.age/h.poseBlend.seconds,0,1)**2 : 1;
+  A.w += ((mode ? recoveryArmWeight : 0) - A.w) * (1 - Math.exp(-10 * dt));
   if (A.w > .01 && !/[?&]arms=0/.test(location.search)) {
     const yaw = a.yaw ?? 0, fx = Math.sin(yaw), fz = Math.cos(yaw), lx = Math.cos(yaw), lz = -Math.sin(yaw); // world forward / model +X
     const amp = ({ walk: .32, run: .6, sprint: .8 }[mode] || 0) * (h.var?.arm ?? 1), flex = { walk: .22, run: .85, sprint: 1.0 }[mode] || 0; // round 11: less elbow (forearms read as 'zombie' at 90°)
@@ -707,7 +867,13 @@ function armsAndFeet(h, a, p, dt, mode) {
       else if (amp) {
         const t = amp * ph * sg - .06; // left arm (sg 1) goes forward with the right leg; slight backward rest
         U = nv(.14 * sg, -Math.cos(t), Math.sin(t)); F = nv(.03 * sg, -Math.cos(t + flex), Math.sin(t + flex));
-      } else { U = nv(.1 * sg, -1, .02); F = nv(.05 * sg, -.95, .25); }
+      } else {
+        // A neutral hand should rest outside the fitted shorts rather
+        // than cutting through their side panel. Live ball poses use IK.
+        const fit=h.clearanceFit&&mode==='idle';
+        U = nv((fit?.27:.10) * sg, -1, .02);
+        F = nv((fit?.24:.05) * sg, -.95, .25);
+      }
       if (mode) { S.up.lerp(U, k).normalize(); S.fo.lerp(F, k).normalize(); }
       // model frame (+X = left side, +Z = forward) -> world
       const toW = v => new T.Vector3(v.x * lx + v.z * fx, v.y, v.x * lz + v.z * fz).normalize();
@@ -838,11 +1004,11 @@ function ikArm(S, target, pole, w) {
 // planted feet stop skating when the clip's stride and the ground speed disagree.
 const FOOTLOCK = typeof location === 'undefined' || !/[?&]footlock=0/.test(location.search);
 const _flq = new T.Quaternion(), _flt = new T.Vector3(), _flk = new T.Vector3(), _flh = new T.Vector3();
-function footLock(h, a, p, dt, on) {
+function footLock(h, a, p, dt, on, carryPlant = false) {
   const s = h.st; if (!s || !FOOTLOCK || !(dt > 0)) return;
   const F = h.fl ??= [{ lock: null, w: 0, min: 9 }, { lock: null, w: 0, min: 9 }];
   // cheap exit while airborne / in a shot clip with both feet released (no skeleton matrix work at all)
-  if (!on && F[0].w < .02 && F[1].w < .02) { F[0].lock = F[1].lock = null; F[0].prev = F[1].prev = null; F[0].w = F[1].w = 0; return; }
+  if (!on && !carryPlant && F[0].w < .02 && F[1].w < .02) { F[0].lock = F[1].lock = null; F[0].prev = F[1].prev = null; F[0].w = F[1].w = 0; return; }
   // (getWorldPosition updates each bone's ancestor chain itself; no full-model updateMatrixWorld needed)
   const ry = a.root.position.y, yaw = a.yaw ?? p.face;
   for (let k = 0; k < 2; k++) {
@@ -850,7 +1016,10 @@ function footLock(h, a, p, dt, on) {
     const pos = l.ft.b.getWorldPosition(new T.Vector3()), hgt = pos.y - ry;
     f.min = Math.min(f.min + dt * .03, hgt);
     const sp = f.prev ? Math.hypot(pos.x - f.prev.x, pos.z - f.prev.z) / dt : 0; f.prev = { x: pos.x, z: pos.z };
-    const contact = on && hgt < f.min + .03 && sp < 3.6; // round 21: lock skating feet too (was < 1.4 m/s)
+    const trackContact = hgt < f.min + .03 && sp < 3.6;
+    // A previously established anchor may survive a clip blend even when
+    // its animated horizontal speed spikes. Never pin a lifted shoe.
+    const contact = (on || carryPlant) && (trackContact || carryPlant && !!f.lock && hgt < f.min + .045); // round 21: lock skating feet too (was < 1.4 m/s)
     if (contact && !f.lock) f.lock = { x: pos.x, z: pos.z };
     if (f.lock) { const dx = pos.x - f.lock.x, dz = pos.z - f.lock.z; if (!contact || dx * dx + dz * dz > .12) f.lock = null; }
     if (f.lock) f.goal = { x: f.lock.x, z: f.lock.z };
@@ -867,6 +1036,63 @@ function footLock(h, a, p, dt, on) {
 }
 // Round 18: after a dunk the hand that threw it down grabs the front of the rim while the dunker hangs (p.hang),
 // then lets go on the way down (weight eases out over ~0.2 s).
+// The capture controls the leg pose; lock its actual lowest toe during
+// the game-authored gather support. Keep the shoe facing from the take.
+function fitGuardPlant(h,elapsed,grounded){
+ const s=h.st;
+ if(!s||elapsed<.205||elapsed>.53){h.rebuildPlant=null;return;}
+ const feet=s.armRig.feet;
+ if(!h.rebuildPlant){
+  if(!grounded)return;
+  const ys=[feet[2].getWorldPosition(new T.Vector3()),feet[3].getWorldPosition(new T.Vector3())];
+  const i=ys[0].y<=ys[1].y?0:1;
+  h.rebuildPlant={i,point:ys[i]};
+ }
+ const {i,point}=h.rebuildPlant,l=s.legs[i],foot=l.ft.b;
+ const now=feet[i+2].getWorldPosition(new T.Vector3()),ankle=foot.getWorldPosition(new T.Vector3());
+ const goal=ankle.clone().add(new T.Vector3(point.x-now.x,(point.y-now.y)*(1-ss(.442,.476,elapsed)),point.z-now.z));
+ const orient=foot.getWorldQuaternion(new T.Quaternion());
+ const knee=l.kn.b.getWorldPosition(new T.Vector3()),hip=l.up.b.getWorldPosition(new T.Vector3());
+ const pole=knee.sub(hip.clone().add(ankle).multiplyScalar(.5)).normalize();
+ const w=ss(.208,.252,elapsed)*(1-ss(.455,.53,elapsed));
+ const leg={sh:l.up.b,el:l.kn.b,hd:foot};
+ ikArm(leg,goal,pole,w);
+ // Correct residual from the actor's nonuniform parent scale while the
+ // contact is fully planted; keep the original knee pole and shoe heading.
+ if(w>.98&&foot.getWorldPosition(new T.Vector3()).distanceToSquared(goal)>4e-6)ikArm(leg,goal,pole,1);
+ foot.quaternion.copy(foot.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(orient));
+}
+// Use the simulation's two gather contacts and landing as the floor
+// contract. The mocap still drives the knees/toe-off and the airborne pose.
+function fitPullupSupport(h,move,hand){
+ const s=h.st, feet=s?.armRig?.feet;
+ if(!feet)return;
+ const {plan,age}=move;
+ const f=h.pullSupport?.plan===plan?h.pullSupport:(h.pullSupport={plan,anchor:[null,null],land:[null,null]});
+ const landing=age>=plan.landAt;
+ const lift=age>=plan.takeoffAt&&!landing;
+ if(lift)return;
+ const first=hand>0?1:0;
+ for(let i=0;i<2;i++){
+   const l=s.legs[i],toe=feet[i+2],foot=l.ft?.b;
+   if(!toe||!foot)continue;
+   const at=i===first?plan.firstPlantAt:plan.plantAt;
+   if(!landing&&age<at)continue;
+   const bucket=landing?f.land:f.anchor;
+   const now=toe.getWorldPosition(new T.Vector3());
+   const pt=bucket[i]??=(now.clone());
+   const w=landing?.89*ss(plan.landAt,plan.landAt+.044,age)*(1-ss(plan.endAt-.05,plan.endAt,age)):
+     .96*ss(at,at+.055,age)*(1-ss(plan.takeoffAt-.052,plan.takeoffAt,age));
+   if(w<.01)continue;
+   const ankle=foot.getWorldPosition(new T.Vector3());
+   const goal=ankle.clone().add(pt.clone().sub(now).clampLength(0,.24));
+   const orient=foot.getWorldQuaternion(new T.Quaternion());
+   const hip=l.up.b.getWorldPosition(new T.Vector3());
+   const pole=l.kn.b.getWorldPosition(new T.Vector3()).sub(hip.add(ankle).multiplyScalar(.5)).normalize();
+   ikArm({sh:l.up.b,el:l.kn.b,hd:foot},goal,pole,w);
+   foot.quaternion.copy(foot.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(orient));
+ }
+}
 function rimHang(h, a, p, act, dt) {
   const A = h.st?.armRig; if (!A) return;
   const on = act?.kind === 'dunk' && act.released && !h.shot?.hold && p.jump > .2 && (p.hang > 0 || act.age < .55);
@@ -883,9 +1109,43 @@ function palmOffset(S) { // wrist -> palm centre (toward the middle knuckle), wo
   const m = S.mid || S.hd; return m.getWorldPosition(new T.Vector3()).sub(S.hd.getWorldPosition(new T.Vector3())).multiplyScalar(.7);
 }
 const QA_GAP = typeof location !== 'undefined' && /[?&]qagap=1/.test(location.search);
+// A moving possession has one ball clock. Match the wrists to that ball
+// instead of retargeting the rendered ball to different hands at clip boundaries.
+function movingBallHands(h,A,p,ball,yaw,drawY,charge,dt){
+ const lateral=new T.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+ const forward=new T.Vector3(Math.sin(yaw),0,Math.cos(yaw));
+ const u=charge?gatherEntry(charge):0;
+ const localSide=ball.clone().sub(h.model.getWorldPosition(new T.Vector3())).dot(lateral);
+ const receive=p.hand;
+ const pole=sg=>lateral.clone().multiplyScalar(sg*.96).addScaledVector(forward,-.24).add(new T.Vector3(0,-.53,0)).normalize();
+ const pickup=ss(drawY+.36,drawY+.66,ball.y), switchSide=ss(-.12,.12,localSide);
+ const close=ss(.18,.76,u);
+ for(const S of A.sides){
+   // Lightly follow the ball on the way down, firm contact when it
+   // returns to the receiving side. The guide hand stays on its own side.
+   const sideWeight=S.sg>0?switchSide:1-switchSide;
+   const primary=S.sg===receive;
+   const gain=pickup*(.15+.75*sideWeight)*(primary?1:1-close);
+   const peel=charge?ss(.62,.94,charge.t/charge.look.target):0;
+   const targetWeight=primary?mix(gain,.94,close):mix(gain,.68*(1-peel),close);
+   S.moveW=(S.moveW??0)+(targetWeight-(S.moveW??0))*(1-Math.exp(-28*dt));
+   const contact=ball.clone();
+   contact.y=Math.max(drawY+.49,ball.y+mix(BR+.007,primary?-.065:.016,close));
+   contact.addScaledVector(lateral,S.sg*mix(.016,primary?.073:BR+.004,close));
+   contact.addScaledVector(forward,mix(0,primary?-.057:0,close));
+   if(S.moveW>.008)ikArm(S,contact.sub(palmOffset(S)),pole(S.sg),S.moveW);
+ }
+}
+
+// The shot state selects the motion pipeline. Rendering never changes ball flight.
+function tutorialGripEnabled(g){
+ return !!g.motionV6||(g.drill?.guardRep&&new URLSearchParams(location.search).get('motion')==='tutorial');
+}
+
 function ballContact(h, a, p, g, i, team, act, ballAt, dt) {
   a.ballOverride = null;
   const A = h.st?.armRig; if (!A || typeof ballAt !== 'function' || /[?&]ballhand=0/.test(location.search)) return;
+  h.moveHandGrace=Math.max(0,(h.moveHandGrace??0)-dt);
   const holder = holderOf(g);
   const recv = (g.pass && g.pass.to === i) || (g.loose && p.jump > .02) || (g.loose && !g.flight);
   if (holder !== i && !recv && !(act?.released && h.shot?.hold)) { h.reachW = 0; for (const S of A.sides) S.ikw = 0; return; }
@@ -897,7 +1157,19 @@ function ballContact(h, a, p, g, i, team, act, ballAt, dt) {
   const rx = a.root.position.x, ry = a.root.position.y, rz = a.root.position.z;
   const side = (ball.x - rx) * lx + (ball.z - rz) * lz, front = (ball.x - rx) * fx + (ball.z - rz) * fz;
   const clipName = h.current?.getClip().name || '';
-  const holdShot = act && /^(bb_|rk_)/.test(clipName) && (!act.released || (h.shot?.hold && /jumper|pull-up|layup|dunk|free throw/.test(act.kind)));
+  const charge=g.charge?.i===i?g.charge:null;
+  if(charge?.linkedFinish)return; // the post-blend one-/two-arm solve follows the fixed-step path
+  const crossoverPull=!!charge?.linkedGather;
+  const liveStride=holder===i&&!act;
+  const movingPose=!!charge?.linkedGather||((g.drill?.linkedMotion||g.motionV6&&g.mode==='live'&&!p.controlCatch&&!p.pivotFake)&&liveStride);
+  if(movingPose&&!clipName.startsWith(GUARD_REBUILD)){
+    h.moveHandGrace=.28;
+    if(!crossoverPull||!tutorialGripEnabled(g))
+      movingBallHands(h,A,p,ball,yaw,ry,crossoverPull?charge:null,dt);
+    return;
+  }
+  for(const S of A.sides)S.moveW=0;
+  const holdShot = act && (/^(bb_|rk_)/.test(clipName)||clipName.startsWith(GUARD_REBUILD)) && (!act.released || (h.shot?.hold && /jumper|pull-up|layup|dunk|free throw/.test(act.kind)));
   if ((holder === i || (act?.released && h.shot?.hold)) && holdShot && clipName !== 'bb_xo' && clipName !== 'bb_xo_l') {
     // shot / layup / dunk: ball sits on the hands until release.
     // Round 18: blended (not switched) between the two-hand cradle and the higher shooting hand, so the ball never
@@ -908,12 +1180,44 @@ function ballContact(h, a, p, g, i, team, act, ballAt, dt) {
       const one = S => { const m = S === A.sides[0] ? pL : pR; return m.clone().add(m.clone().sub(S.el.getWorldPosition(new T.Vector3())).normalize().multiplyScalar(BR * .85)); };
       // Round 21: a sticky shooting hand (the clip's side; the other hand only when clearly higher). The old height
       // blend parked the ball halfway between two separated hands (0.3-0.5 m off) in the dunk/layup swing.
-      const dom = /_l$/.test(clipName) ? 1 : 0, dy = pL.y - pR.y; if (h.cradleClip !== clipName) { h.cradle = dom; h.cradleClip = clipName; }
+      const dom = clipName.startsWith(GUARD_REBUILD) ? (p.hand<0?1:0) : /_l$/.test(clipName) ? 1 : 0, dy = pL.y - pR.y; if (h.cradleClip !== clipName) { h.cradle = dom; h.cradleClip = clipName; }
       if (h.cradle === dom ? (dom ? -dy : dy) > .18 : (dom ? dy : -dy) > .05) h.cradle = 1 - h.cradle;
       const wl = h.cradle, hi = one(A.sides[0]).multiplyScalar(wl).add(one(A.sides[1]).multiplyScalar(1 - wl));
       return two.lerp(hi, ss(.24, .4, pL.distanceTo(pR)));
     };
-    a.ballOverride = place(); a.ballFix = () => a.ballOverride.copy(place());
+    const c = g.charge?.i === i ? g.charge : null;
+    const crossing = !!(c?.dribble?.crossPlan && !c.dribble.held);
+    const weight = cradleBlend(crossing, crossing ? gatherEntry(c) : 1);
+    if (crossing && weight < 1) {
+      // Don't drop the crossover correction at the frame the shot clip
+      // starts. Blend the active reach out while its receiving palm closes.
+      for (const S of A.sides) if (S.ikw > .015 && S.lastT) {
+        const top=new T.Vector3(ball.x,cl(ball.y+BR+.02,ry+.50,ry+1.12),ball.z).sub(palmOffset(S));
+        S.ikw*=Math.exp(-dt/.075);
+        ikArm(S,top,S.pl||new T.Vector3(S.sg*lx,-.6,S.sg*lz).normalize(),S.ikw*(1-weight));
+      }
+    }
+    if (weight === 0) return; // do not lift the ball before its floor contact
+    if(clipName.startsWith(GUARD_REBUILD)&&crossing&&weight>.92){
+      // The raw guide wrist can cross all the way past the shooting wrist
+      // in the retargeted cradle. Move only the guide arm toward its side;
+      // don't touch the earlier intentional hand change or the release.
+      const shoot=A.sides[p.hand<0?0:1],guide=A.sides[p.hand<0?1:0];
+      const lateral=new T.Vector3(lx*guide.sg,0,lz*guide.sg);
+      const active=shoot.hd.getWorldPosition(new T.Vector3());
+      const free=guide.hd.getWorldPosition(new T.Vector3());
+      const wrong=.10-free.clone().sub(active).dot(lateral);
+      if(wrong>0){
+        const start=ss(.92,1,weight);
+        const stop=1-ss(c.look.target-.10,c.look.target-.015,c.t);
+        const outside=lateral.clone().multiplyScalar(Math.min(wrong,.31));
+        const pole=lateral.clone().multiplyScalar(.82).add(new T.Vector3(-.18*fx,-.55,-.18*fz)).normalize();
+        ikArm(guide,free.add(outside),pole,start*stop);
+      }
+    }
+    const from = ball.clone();
+    const joined = () => weight >= 1 ? place() : from.clone().lerp(place(), weight);
+    a.ballOverride = joined(); a.ballFix = () => a.ballOverride.copy(joined());
     return;
   }
   const bp = BALL_PATHS[clipName];

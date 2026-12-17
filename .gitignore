@@ -1,4 +1,6 @@
-.sites-checkout/
-.sites-runtime/
+*.log
+*.swp
+.DS_Store
 node_modules/
-*.blend1
+PRIVATE-*.md
+TUTORIAL-MOTION.md

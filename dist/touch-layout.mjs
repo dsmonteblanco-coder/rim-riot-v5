@@ -46,3 +46,10 @@ export function bindHoldEnd(host, button, activeId, finish){
  host.addEventListener('pointercancel',e=>end(e,false),true);
  button.addEventListener('lostpointercapture',e=>end(e,false));
 }
+
+// Match the portrait blocker so clocks and controls cannot continue behind it.
+export function bindPortraitPause(query, playing, pause){
+ const check=()=>{if(query.matches&&playing())pause();};
+ query.addEventListener('change',check);
+ return check;
+}

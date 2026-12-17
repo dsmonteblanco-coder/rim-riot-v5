@@ -55,9 +55,10 @@ test('a close defender may bite and the broadcast protects the frame for the act
 test('a free throw input never becomes a pump fake',()=>{
  const g=startMatch(newGame('drop',false,()=>.25),{seconds:180});
  advance(g,2.6); // round 18: the realistic opening tip takes ~2.6 s
- assert.ok(assessFoul(g,5,0,'shooting',2));
- g.period.left=.0001;tick(g,STEP);
- for(let i=0;i<720&&g.mode==='free throw setup';i++)tick(g,STEP);
+ shootingDown(g,'jumper');
+ assert.ok(g.charge);assert.ok(assessFoul(g,5,0,'shooting',2));
+ g.forceMiss=true;releaseShootInput(g,.30,g.charge);
+ for(let i=0;i<720&&g.mode!=='free throw';i++)tick(g,STEP);
  assert.equal(g.mode,'free throw');shootingDown(g,'jumper');
  assert.ok(releaseShootInput(g,.075,g.charge));
  assert.equal(g.mode,'free throw flight');assert.equal(g.players[0].pivotFake,null);

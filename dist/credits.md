@@ -1,4 +1,4 @@
-# Rim Riot v5 Play Now Lab: roster and motion
+# Rim Riot v6: roster and motion
 
 The face geometries and skin textures are CC0 MakeHuman / MPFB system assets
 (Data Collection AB, Joel Palmius, Jonas Hauquier and contributors), adapted from the
@@ -23,6 +23,19 @@ trials 102_24 and 102_25, via the [CGSpeed BVH conversion](https://sites.google.
 [public mirror](https://github.com/Shriinivas/cmubvh/tree/main/Sequence-102-111/102).
 The runtime contains short pelvis, chest, and wrist offsets, not the original BVH
 files. The game still determines speed, direction, and planted shoe positions.
+
+The optional Mercer capture comparison uses a game-retargeted upper-body take
+from [CMU subject 6, trial 14: crossover dribble and shoot](https://mocap.cs.cmu.edu/search.php?subjectnumber=6&trinum=14),
+recorded at 120 Hz and sourced through the [CGSpeed BVH mirror](https://github.com/Shriinivas/cmubvh/tree/main/Sequence-001-009/06).
+The source is a mostly grounded shot, not a sprinting jump shot. It supplies
+the arm and torso motion for the comparison, not Mercer's root travel, footwork,
+or ball physics. No source BVH, skeleton, or 2K gameplay footage is distributed.
+
+The Mercer rebuild test uses [CMU subject 6, trial 15: dribble and shoot](https://mocap.cs.cmu.edu/search.php?subjectnumber=6&trinum=15)
+through the same BVH conversion. It contains a captured airborne shot and landing.
+Game-specific tracks fit the existing Mercer skeleton and are retimed to the
+replay's simulated landmarks. This is not a capture of the exact sprint and
+crossover in the test; the recording was not derived from 2K footage.
 
 Three.js is distributed with its license in vendor/THREE-LICENSE.txt.
 
@@ -57,3 +70,9 @@ Three.js is distributed with its license in vendor/THREE-LICENSE.txt.
 Round 18 (Dec 15, 2026): no new third-party assets. The uniform look (scoop neck/armhole piping, side panels, waistband,
 chest wordmarks "Pines"/"Sunset", outlined block numbers, knit shading) is procedural (canvas textures + shader in
 kit-look.mjs), the referee reuses the existing hooper model, and all team names/logos are original (no NBA marks).
+
+## Rim Riot v6
+The new court artwork, volume shaping, and finish and pull-up grip solvers are original.
+[Jr. NBA crossover](https://jr.nba.com/video/in-and-out-crossover-and-shoot-drill/)
+and [FIBA coaching guidance](https://assets.fiba.basketball/image/upload/documents-corporate-wabc-coaching-manual-level-2-eng.pdf#page=119)
+were technique references only. No new footage, logos, body scans or motion tracks are bundled.

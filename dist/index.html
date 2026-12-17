@@ -1,17 +1,19 @@
 <!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#101724"><meta name="description" content="Rim Riot v5. Original 5-on-5 browser basketball with a broadcast camera and iPhone touch controls.">
-<title>Rim Riot v5</title><link rel="icon" href="./favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./apple-touch-icon.png"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./lab.css"><link rel="stylesheet" href="./v2-controls.css"><link rel="stylesheet" href="./v2-menu.css">
+<meta name="theme-color" content="#101724"><meta name="description" content="Rim Riot v6. Original 5-on-5 browser basketball with a broadcast camera and iPhone touch controls.">
+<title>Rim Riot v6</title><link rel="icon" href="./favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./apple-touch-icon.png"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./lab.css?v=clock-clear"><link rel="stylesheet" href="./v2-controls.css"><link rel="stylesheet" href="./v2-menu.css">
 </head><body><main id="game" aria-label="Rim Riot five on five">
 <canvas id="court" aria-label="3D basketball court"></canvas>
-<header class="brand"><b>RR</b><div>RIM RIOT<small>5-ON-5 BASKETBALL</small></div></header>
+<header class="brand"><b>RR</b><div>RIM RIOT<small>5-ON-5 · GITHUB PLAYTEST</small></div></header>
+<div class="broadcast-hud">
 <div class="score" aria-label="Score"><div class="team teal">VOLT <strong id="home">0</strong><small id="foulsHome" hidden></small></div><div class="gameinfo"><b id="modeLabel">5 ON 5</b><strong id="gameClock" aria-label="Game clock" hidden>3:00</strong><span id="clock">24</span></div><div class="team clay"><strong id="away">0</strong><small id="foulsAway" hidden></small> FORGE</div></div>
+<div class="status"><span id="player">MERCER #03</span><b id="cue">ATTACK</b></div>
+</div>
 <nav class="top"><button id="camera" aria-label="Change camera">CAM</button><button id="slowMo" aria-label="Half-speed replay" aria-pressed="false" hidden>½×</button><button id="pause" aria-label="Pause">Ⅱ</button></nav>
 <button id="closeLook" class="athlete-close" hidden>BACK TO LAB</button>
  <aside id="modelTools" class="model-tools" aria-label="Mercer motion preview" hidden>
  <strong>MERCER #03 · BENCHMARK</strong><span id="modelStatus" role="status">New body · current uniform</span>
  <div class="model-buttons"><button data-pose="stance" aria-pressed="true">Turntable</button><button data-pose="run" aria-pressed="false">Sprint &amp; Cut</button><button data-pose="defense" aria-pressed="false">Defensive Slide</button><button data-pose="dribble" aria-pressed="false">Dribble</button><button data-pose="shot" aria-pressed="false">Jumper</button><button data-pose="layup" aria-pressed="false">Layup</button><button data-pose="dunk" aria-pressed="false">Dunk</button><button id="modelSlow" aria-label="Half-speed motion preview" aria-pressed="false">½×</button><button id="compareMovement" hidden aria-pressed="false">Compare Touch Fix build</button><button id="compareModel" aria-pressed="false">Compare base body</button></div></aside>
-<div class="status"><span id="player">MERCER #03</span><b id="cue">ATTACK</b></div>
 <div id="benchTicker" class="bench-ticker" hidden><span id="benchMode">MOVING PULL-UP</span><b id="benchPhase">READY</b></div>
 <div id="stick" class="stick" aria-label="Move" hidden><i></i><em></em><span>MOVE</span></div>
 <div id="actions" class="actions lab-actions" aria-label="Basketball controls" hidden>
@@ -29,11 +31,11 @@
 <div class="kicker"><i></i> RIM RIOT <span>V5 · 5-ON-5</span></div>
 <h1 id="title">PLAY NOW</h1>
 <p id="lead">Four quarters of 5-on-5. Aim the left stick and tap Pass.</p>
-<div class="menubtns"><button class="primary" id="primary" disabled>LOADING COURT</button><button class="secondary" id="restart" hidden>MENU</button></div>
+<div class="menubtns"><button class="primary" id="primary" disabled>LOADING COURT</button><button class="secondary" id="restart" hidden>MENU</button><a class="secondary compare-run" id="compareRun" hidden></a></div>
 <ul class="quarter-report" id="quarterReport" aria-label="Points by period, home team then away team" hidden></ul>
 <label id="lengthRow" class="length-row" for="gameLength">Quarter length <select id="gameLength"><option value="180">3 minutes</option><option value="720">12 minutes</option></select></label>
 <details id="training" class="training"><summary>Practice &amp; settings</summary>
-<div class="menubtns bench-start"><button class="secondary" id="watchChain" disabled>WATCH ONE DRIVE</button><button class="secondary" id="watchDrive" disabled>WATCH NEW PULL-UP</button><button class="secondary" id="tryDrive" disabled>PULL-UP PRACTICE</button><button class="secondary" id="watchLegacy" disabled>WATCH PREVIOUS STOP</button></div>
+<div class="menubtns bench-start"><button class="secondary" id="watchGuard" disabled>WATCH GUARD MOTION</button><button class="secondary" id="motionPossession" disabled>WATCH LIVE CONTACT PULL-UP</button><button class="secondary" id="watchChain" disabled>WATCH ONE DRIVE</button><button class="secondary" id="watchDrive" disabled>WATCH NEW PULL-UP</button><button class="secondary" id="tryDrive" disabled>PULL-UP PRACTICE</button><button class="secondary" id="watchLegacy" disabled>WATCH PREVIOUS STOP</button></div>
 <div class="coverage" id="coverage" role="group" aria-label="Defensive coverage"><button data-mode="drop" aria-pressed="true">BIG DROPS</button><button data-mode="show" aria-pressed="false">BIG SHOWS</button><button data-mode="tag" aria-pressed="false">CORNER HELPS</button></div>
 <label id="miss"><input id="forceMiss" type="checkbox"> Force first miss to test rebounds</label>
 <div class="menubtns"><button class="secondary" id="defenseRep" disabled>DEFENSE REP</button><button class="secondary" id="contactRep" disabled>CONTACT PRACTICE</button><button class="secondary" id="possessionReplay" disabled>WATCH FULL POSSESSION</button><button id="athleteLook" class="athlete-look" disabled>VIEW MERCER #03</button></div>
@@ -41,4 +43,4 @@
 </details>
 <div class="orientation">TURN SIDEWAYS FOR THE BROADCAST VIEW</div>
 </section></div><noscript>This game needs JavaScript.</noscript>
-</main><script>/* Round 19: on-screen load/runtime error badge (phones have no console) */(function(){var L=[];function show(m){L.push(String(m).slice(0,140));var d=document.getElementById('rrErr');if(!d){d=document.createElement('div');d.id='rrErr';d.style.cssText='position:fixed;left:4px;bottom:4px;z-index:99999;max-width:60vw;font:10px/1.3 monospace;color:#fff;background:rgba(160,20,20,.85);padding:3px 5px;border-radius:4px;pointer-events:none';(document.body||document.documentElement).appendChild(d);}d.textContent=L.slice(-4).join(' | ');}window.__rrErrors=L;addEventListener('error',function(e){show('ERR '+(e.message||(e.target&&e.target.src)||''));},true);addEventListener('unhandledrejection',function(e){show('REJ '+((e.reason&&e.reason.message)||e.reason));});var w=console.warn;console.warn=function(){try{var t=[].map.call(arguments,function(a){return (a&&a.message)||String(a);}).join(' ');if(/retarget|hooper|mocap|^rk /.test(t))show('WARN '+t);}catch(_){}return w.apply(console,arguments);};})();</script><script type="module" src="./game.js?v=r21"></script></body></html>
+</main><script>/* Round 19: on-screen load/runtime error badge (phones have no console) */(function(){if(!new URLSearchParams(location.search).has('qa'))return;var L=[];function show(m){L.push(String(m).slice(0,140));var d=document.getElementById('rrErr');if(!d){d=document.createElement('div');d.id='rrErr';d.style.cssText='position:fixed;left:4px;bottom:4px;z-index:99999;max-width:60vw;font:10px/1.3 monospace;color:#fff;background:rgba(160,20,20,.85);padding:3px 5px;border-radius:4px;pointer-events:none';(document.body||document.documentElement).appendChild(d);}d.textContent=L.slice(-4).join(' | ');}window.__rrErrors=L;addEventListener('error',function(e){show('ERR '+(e.message||(e.target&&e.target.src)||''));},true);addEventListener('unhandledrejection',function(e){show('REJ '+((e.reason&&e.reason.message)||e.reason));});var w=console.warn;console.warn=function(){try{var t=[].map.call(arguments,function(a){return (a&&a.message)||String(a);}).join(' ');if(/retarget|hooper|mocap|^rk /.test(t))show('WARN '+t);}catch(_){}return w.apply(console,arguments);};})();</script><script type="module" src="./game.js?v=v6-motion-1"></script></body></html>

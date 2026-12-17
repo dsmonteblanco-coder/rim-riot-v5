@@ -25,11 +25,13 @@ test('brake dissipates speed without teleporting or backing up',()=>{
 });
 test('lead foot finishes before the trail foot with at least one support contact',()=>{
  const p={x:0,z:0,vx:4.5,vz:0,face:Math.PI/2},s=makeFeet(0,0,p.face);
- startBrake(p);let leadAt=999,trailAt=999;
+ startBrake(p);let leadAt=999,trailAt=999;const moved=[false,false];
  for(let i=0;i<35;i++){
   brakeTick(p,STEP);p.brake.age+=STEP;brakeFeet(s,p.brake,p);
-  if(i>13&&s.feet[0].mode==='plant')leadAt=Math.min(leadAt,i);
-  if(i>13&&s.feet[1].mode==='plant')trailAt=Math.min(trailAt,i);
+  for(let k=0;k<2;k++)moved[k]||=s.feet[k].mode==='swing';
+  if(moved[0]&&s.feet[0].mode==='plant')leadAt=Math.min(leadAt,i);
+  if(moved[1]&&s.feet[1].mode==='plant')trailAt=Math.min(trailAt,i);
+  assert.ok(s.feet.some(f=>f.mode==='plant'&&f.y<.003));
   assert.ok(s.feet.every(f=>Number.isFinite(f.x)&&f.y>=0&&f.y<.08));
  }
  assert.ok(leadAt<trailAt);
