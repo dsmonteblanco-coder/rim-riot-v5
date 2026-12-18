@@ -34,7 +34,7 @@ function aim(b,child,direction){
 // The mesh uses different court-width and height scales. Solve a live
 // grip in shoulder-parent space so both arm segments retain their real
 // length and no residual ball/hand gap is created by anisotropic scale.
-function solveLocalGrip(limb,knuckle,outward,w,wristDirection){
+function solveLocalGrip(limb,knuckle,outward,w,wristDirection,dt){
  const {sh,el,hd,mid}=limb, frame=sh.parent;
  frame.updateWorldMatrix(true,false);
  const inv=new Matrix4().copy(frame.matrixWorld).invert();
@@ -43,41 +43,63 @@ function solveLocalGrip(limb,knuckle,outward,w,wristDirection){
  const wRot=sh.quaternion.clone().multiply(el.quaternion).multiply(hd.quaternion);
  const offset=local(mid).sub(wrist);
  if(wristDirection&&offset.lengthSq()>1e-8){
-  const twist=new Quaternion().setFromUnitVectors(offset.clone().normalize(),wristDirection.clone().transformDirection(inv));
+  const twist=new Quaternion().slerp(new Quaternion().setFromUnitVectors(offset.clone().normalize(),wristDirection.clone().transformDirection(inv)),w);
   wRot.premultiply(twist);offset.applyQuaternion(twist);
  }
- const goal=knuckle.clone().applyMatrix4(inv).sub(offset).sub(shoulder);
+ // Move the wrist through space before solving the hinge. Blending the
+ // three independent local rotations can send the elbow past the arm's
+ // axis and then over the opposite side at the next sample.
+ const base=wrist.clone().sub(shoulder);
+ const target=pos(mid).lerp(knuckle,w);
+ if(dt&&limb.gripTravel&&w<.96){
+  const ref=limb.gripTravel.clone().add(pos(sh));
+  const delta=target.clone().sub(ref);
+  const max=dt*9.2;
+  if(delta.lengthSq()>max*max)target.copy(ref).addScaledVector(delta,max/delta.length());
+ }
+ const goal=target.applyMatrix4(inv).sub(offset).sub(shoulder);
  const a=elbow.distanceTo(shoulder), b=wrist.distanceTo(elbow);
- if(Math.min(goal.length(),a,b)<1e-6)return false;
- const axis=goal.clone().normalize();
- const dist=Math.max(Math.abs(a-b)+.004,Math.min(a+b-.008,goal.length()));
+ if(Math.min(base.length(),a,b)<1e-6)return false;
+ const armSpan=a+b;
+ const axis=(goal.length()<armSpan*.09?goal.clone().addScaledVector(base.clone().normalize(),armSpan*.09):goal).clone().normalize();
+ const dist=Math.max(Math.abs(a-b)+armSpan*.06,Math.min(armSpan*.991,goal.length()));
  const forward=(a*a+dist*dist-b*b)/(2*dist),bend=Math.sqrt(Math.max(0,a*a-forward*forward));
+ // Carry the last valid plane across a nearly parallel pole. Projected
+ // axes remain in the shoulder frame across both a cut and a frame drop.
  const pole=outward.clone().transformDirection(inv);pole.addScaledVector(axis,-pole.dot(axis));
- if(pole.lengthSq()<.007){
-  const backup=new Vector3(0,-1,0);
-  if(Math.abs(axis.y)>.9)backup.set(sh.position.x>0?1:-1,0,0);
-  pole.addScaledVector(backup,1).addScaledVector(axis,-backup.dot(axis));
+ const prior=limb.gripPlane?.clone();
+ if(prior)prior.addScaledVector(axis,-prior.dot(axis)).normalize();
+ const rest=elbow.clone().sub(shoulder);rest.addScaledVector(axis,-rest.dot(axis)).normalize();
+ const witness=prior&&prior.lengthSq()>.5?prior:rest;
+ if(pole.lengthSq()<.007) {
+  if(witness.lengthSq()>0.5)pole.addScaledVector(witness,.11);
+  else pole.addScaledVector(new Vector3(0,0,1).addScaledVector(axis,-axis.z),.11);
  }
  pole.normalize();
- const elbowAim=axis.clone().multiplyScalar(forward).addScaledVector(pole,bend);
+ const ref=witness.lengthSq()>.5?witness:pole;
+ const turn=Math.atan2(axis.dot(ref.clone().cross(pole)),ref.dot(pole));
+ const limit=dt?Math.max(.048,dt*13):.47;
+ const hinge=ref.clone().applyAxisAngle(axis,Math.max(-limit,Math.min(limit,turn))*Math.max(.30,w));
+ if(w>.14)limb.gripPlane=hinge.clone();
+ const elbowAim=axis.clone().multiplyScalar(forward).addScaledVector(hinge,bend);
  const wristAim=axis.multiplyScalar(dist).sub(elbowAim);
  const sq=new Quaternion().setFromUnitVectors(el.position.clone().applyQuaternion(sh.quaternion).normalize(),elbowAim.normalize()).multiply(sh.quaternion);
  const eq=new Quaternion().setFromUnitVectors(hd.position.clone().applyQuaternion(el.quaternion).normalize(),wristAim.applyQuaternion(sq.clone().invert()).normalize()).multiply(el.quaternion);
  const hq=sq.clone().multiply(eq).invert().multiply(wRot);
- sh.quaternion.slerp(sq,w);
- el.quaternion.slerp(eq,w);
- hd.quaternion.slerp(hq,w);
+ sh.quaternion.copy(sq);
+ el.quaternion.copy(eq);
+ hd.quaternion.copy(hq);
  return true;
 }
 
 // Solve the triangle in world space first. Then rotate the two bones
 // to that triangle and preserve wrist orientation. This avoids aiming
 // at an unreachable target and re-clamping the elbow every frame.
-export function solveGrip(limb,knuckle,outward,weight,blendPole=false,wristDirection=null){
+export function solveGrip(limb,knuckle,outward,weight,blendPole=false,wristDirection=null,dt=0){
  if(weight<.001||!limb?.mid)return false;
  const {sh,el,hd,mid}=limb;
  if(blendPole&&sh.parent&&el.parent===sh&&hd.parent===el)
-  return solveLocalGrip(limb,knuckle,outward,weight,wristDirection);
+  return solveLocalGrip(limb,knuckle,outward,weight,wristDirection,dt);
  const shoulder=pos(sh),elbow=pos(el),wrist=pos(hd),wRot=worldRot(hd),knuckleOffset=pos(mid).sub(wrist);
  const reach=knuckle.clone().sub(knuckleOffset).sub(shoulder);
  const a=elbow.distanceTo(shoulder),b=wrist.distanceTo(elbow);

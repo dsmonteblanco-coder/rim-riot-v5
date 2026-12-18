@@ -5,6 +5,9 @@ const mix=(a,b,u)=>a+(b-a)*u;
 const blend=x=>{const u=unit(x);return u*u*(3-2*u);};
 export const CATCH_TIME=.265;
 export const CARRY_TIME=.165;
+export const SCOOP_RISE=.294;
+const SCOOP_TIME=.420;
+export const catchDuration=c=>c.kind==='floor scoop'?SCOOP_TIME:CATCH_TIME;
 export function receiveBall(p,b,velocity=null,kind='pass'){
  const vx=(velocity?.x??p.vx??0)-(p.vx??0),vz=(velocity?.z??p.vz??0)-(p.vz??0);
  const vy=(velocity?.y??p.vy??0)-(p.vy??0);
@@ -14,11 +17,12 @@ export function receiveBall(p,b,velocity=null,kind='pass'){
 }
 export function controlBall(p,c,dribble){
  if(c.age<=0)return c.ball;
- const u=blend(c.age/CARRY_TIME);
- const coast=Math.min(c.age,CARRY_TIME)*Math.pow(1-unit(c.age/CARRY_TIME),1.6);
+ const carryTime=c.kind==='floor scoop'?SCOOP_RISE:CARRY_TIME;
+ const u=blend(c.age/carryTime);
+ const coast=Math.min(c.age,carryTime)*Math.pow(1-unit(c.age/carryTime),1.6);
  const height=mix(c.lift,1.17,u)+c.vy*coast;
  const h=(c.hand??p.hand)*.233, c0=Math.cos(p.face),s0=Math.sin(p.face);
- const w=blend((c.age-CARRY_TIME)/(CATCH_TIME-CARRY_TIME));
+ const w=blend((c.age-carryTime)/(catchDuration(c)-carryTime));
  // Yaw only the growing grip target, not the incoming path. This avoids
  // dragging the ball in a circle as the receiver turns on the catch.
  const dx=mix(c.dx,c0*h+s0*.335,u)+c.vx*coast;

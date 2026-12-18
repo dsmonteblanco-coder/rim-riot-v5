@@ -19,6 +19,7 @@ export function captureFrame(g,b,previous=null){
   q.finish=p.finishFlow;q.finishAge=p.finishFlow?.age;
   q.pass=p.passPose;q.passAge=p.passPose?.age;
   q.action=p.action;q.actionAge=p.action?.age;
+  q.scoopPrep=p.scoopPrep;q.scoop=p.controlCatch;q.scoopAge=p.controlCatch?.age;
  }
  s.ball.x=b.x;s.ball.y=b.y;s.ball.z=b.z;
  return s;
@@ -45,11 +46,12 @@ export function presentFrame(g,ball,prior,alpha){
    const age=blend(s.finishAge,finishFlow.age,t);
    finishFlow={...finishFlow,sourceFinish:finishFlow,age,sample:finishSample(finishFlow.plan,age)};
   }
+  const controlCatch=p.controlCatch?.kind==='floor scoop'&&same(s.scoop,p.controlCatch)?{...p.controlCatch,age:blend(s.scoopAge,p.controlCatch.age,t)}:p.controlCatch;
   const passPose=same(s.pass,p.passPose)?{...p.passPose,age:blend(s.passAge,p.passPose.age,t)}:p.passPose;
   return {...p,x:get(s.x,p.x,t),z:get(s.z,p.z,t),jump:get(s.jump,p.jump,t),face:angle(s.face,p.face,t),action,
    vx:blend(s.vx,p.vx,t),vy:blend(s.vy,p.vy,t),vz:blend(s.vz,p.vz,t),
    cross:p.crossPlan&&s.crossPlan===p.crossPlan&&p.cross>0?blend(s.cross,p.cross,t):p.cross,
-   brake,moveShot,finishFlow,passPose};
+   brake,moveShot,finishFlow,passPose,controlCatch,scoopPrep:blend(s.scoopPrep,p.scoopPrep,t)};
  });
  const c=g.charge,charge=c&&c===prior.charge?{...c,t:blend(prior.chargeAge,c.t,t),pull:c.pull===g.players[c.i]?.moveShot?players[c.i]?.moveShot:c.pull}:c;
  const b=prior.ball;

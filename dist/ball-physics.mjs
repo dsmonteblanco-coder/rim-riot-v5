@@ -36,12 +36,12 @@ export const SHOT_SPIN=15;
 function backspin(dx,dz){const h=Math.hypot(dx,dz)||1;return {wx:-dz/h*SHOT_SPIN,wy:0,wz:dx/h*SHOT_SPIN};}
 // An inflated sphere has moment of inertia 2/3 mR². Sliding friction is capped
 // by the normal impulse; a glancing contact must not stop the ball along the face.
-function bounce(b,nx,ny,nz,e,mu,mx=0,mz=0){
- const v=(b.vx-mx)*nx+b.vy*ny+(b.vz-mz)*nz;
+function bounce(b,nx,ny,nz,e,mu,mx=0,mz=0,my=0){
+ const v=(b.vx-mx)*nx+(b.vy-my)*ny+(b.vz-mz)*nz;
  if(v>=0)return false;
  const wx=b.wx||0,wy=b.wy||0,wz=b.wz||0,R=BALL_RADIUS;
  const rx=-nx*R,ry=-ny*R,rz=-nz*R;
- const ux=b.vx-mx-nx*v+(wy*rz-wz*ry),uy=b.vy-ny*v+(wz*rx-wx*rz),uz=b.vz-mz-nz*v+(wx*ry-wy*rx);
+ const ux=b.vx-mx-nx*v+(wy*rz-wz*ry),uy=b.vy-my-ny*v+(wz*rx-wx*rz),uz=b.vz-mz-nz*v+(wx*ry-wy*rx);
  const us=Math.hypot(ux,uy,uz),normal=(1+e)*-v;
  const k=us>1e-9?Math.min(.4,mu*normal/us):0;
  const dx=-ux*k,dy=-uy*k,dz=-uz*k;
@@ -49,6 +49,15 @@ function bounce(b,nx,ny,nz,e,mu,mx=0,mz=0){
  const s=1.5/(R*R);
  b.wx=wx+s*(ry*dz-rz*dy);b.wy=wy+s*(rz*dx-rx*dz);b.wz=wz+s*(rx*dy-ry*dx);
  return true;
+}
+// A timed block is an impulse off the underside of the swatting hand,
+// not a fixed push toward one sideline. Eligibility and game rules stay
+// with the match; this function only resolves the local contact velocity.
+export function blockDeflection(b,p){
+ const dx=b.x-p.x,dz=b.z-p.z,d=Math.hypot(dx,dz);
+ const tilt=.20,inv=d>1e-5?tilt/d:0;
+ const handVy=Math.min(-.55,(p.vy||0)*.45-1.44);
+ return bounce(b,dx*inv,d>1e-5?-Math.sqrt(1-tilt*tilt):-1,dz*inv,.21,.27,p.vx||0,p.vz||0,handVy);
 }
 const clamp=(x,l,h)=>Math.max(l,Math.min(x,h));
 const rail={type:'rim',radius:BALL_RADIUS+WIRE};

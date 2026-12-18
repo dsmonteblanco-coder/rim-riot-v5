@@ -1,8 +1,10 @@
 const assert=require('node:assert/strict');
 const path=require('node:path');
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'/opt/codex/cua_node/lib/node_modules/playwright');
+const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'/opt/codex/cua_node/lib/node_modules/playwright');
 (async()=>{
- const browser=await chromium.launch({executablePath:process.env.CHROMIUM_BIN||'/tmp/rrd-chromium',
+ const useWebKit=process.env.RR_WEBKIT==='1';
+ const browser=useWebKit?await webkit.launch():await chromium.launch({
+  executablePath:process.env.CHROMIUM_BIN||'/usr/bin/chromium',
   args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader','--single-process']});
  try{
   const page=await browser.newPage({viewport:{width:874,height:342},hasTouch:true,isMobile:true,deviceScaleFactor:1});
@@ -42,7 +44,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'/opt/codex/cua_node/lib
    }
    const gaps=samples.map(s=>s.gap),hold={minGap:Math.min(...gaps),maxGap:Math.max(...gaps),samples:samples.length};
    assert.deepEqual(errors,[]);
-   console.log('874×342 touch',side,hold,'dunk release through rim scored');
+   console.log(useWebKit?'WebKit 874×342 touch':'Chromium 874×342 touch',side,hold,'dunk release through rim scored');
   }
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

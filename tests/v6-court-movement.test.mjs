@@ -115,3 +115,30 @@ test('a real skinned sprint plants near the floor without thigh-height swing on 
   assert.ok(supports>hz&&peak<.53&&drift<.10,JSON.stringify({hz,peak,drift,supports}));
  }
 });
+
+test('live running retains hip rhythm without a shoe snap on the swing-to-plant seam',async()=>{
+ const {a,poseAthlete}=await pilotRig('?qa');
+ const find=n=>a.hooper.bones.find(b=>b.name==='mixamorig'+n);
+ const ankles=[find('LeftFoot'),find('RightFoot')],hip=find('Hips');
+ for(const hz of [30,60,120]){
+  const g=startMatch(newGame('drop',false,()=>.49));g.motionV6=true;
+  const p=g.players[4];Object.assign(p,{x:0,z:0,face:0,gait:'run'});
+  resetAthletePlayback(a);
+  let prior=null,hipPrior=null,maxFootSpeed=0,maxHipSpeed=0,contacts=0;
+  for(let j=0;j<2.75*hz;j++){
+   const time=j/hz;
+   p.vz=4.67*Math.min(1,time/.4);p.vx=Math.sin(time*2)*.50;
+   p.x+=p.vx/hz;p.z+=p.vz/hz;g.time+=1/hz;
+   poseAthlete(a,p,g,4,1/hz,ballAt);
+   const points=ankles.map(b=>b.getWorldPosition(new T.Vector3())),y=hip.getWorldPosition(new T.Vector3()).y;
+   if(time>.47&&prior){
+    for(let k=0;k<2;k++)maxFootSpeed=Math.max(maxFootSpeed,points[k].distanceTo(prior[k])*hz);
+    maxHipSpeed=Math.max(maxHipSpeed,Math.abs(y-hipPrior)*hz);
+    contacts+=a.hooper.courtFeet.feet.some(f=>f.mode==='plant');
+   }
+   prior=points;hipPrior=y;
+  }
+  assert.ok(contacts>hz/2, 'expected regular contact during live running');
+  assert.ok(maxFootSpeed<15.4&&maxHipSpeed>.40&&maxHipSpeed<1.8,JSON.stringify({hz,maxFootSpeed,maxHipSpeed}));
+ }
+});

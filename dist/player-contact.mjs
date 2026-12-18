@@ -7,6 +7,22 @@ export function supportRadius(p,nx,nz){
  const width=(p.braced?.355:.315)*thick,depth=.244*thick;
  return Math.hypot(width*side,depth*front);
 }
+// Grounded mesh shoulders ride forward of the pelvis when a runner
+// leans or a defender sits into a stance. Reserve that extra chest depth
+// on the facing side without inflating a retreating player's back.
+function chestReach(p,nx,nz){
+ if(!p.liveTorso||p.jump>.40)return 0;
+ const face=p.face??0,front=nx*Math.sin(face)+nz*Math.cos(face);
+ const speed=Math.hypot(p.vx,p.vz);
+ const forward=p.vx*Math.sin(face)+p.vz*Math.cos(face);
+ const retreat=clip((-forward-.46)/1.90,0,1);
+ const lean=(p.braced?.065:.054+.021*clip(speed/4.6,0,1))*(1-.78*retreat);
+ const ground=1-clip(((p.jump??0)-.14)/.26,0,1);
+ return ground*(Math.max(0,front)**1.30*lean+Math.max(0,-front)*.012+(1-front*front)*.013);
+}
+function contactRadius(a,b,nx,nz){
+ return supportRadius(a,nx,nz)+supportRadius(b,nx,nz)+chestReach(a,nx,nz)+chestReach(b,-nx,-nz);
+}
 export function contactLoad(x=0,z=0){return {x,z,load:0,quiet:0};}
 function addHit(p,nx,nz,amount,offense){
  if(amount<.035)return;
@@ -27,8 +43,9 @@ export function settleContact(p,dt){
  r.x*=decay;r.z*=decay;r.load*=Math.exp(-7.7*dt);r.quiet+=dt;r.balance=Math.max(0,(r.balance??0)-dt);
  if(r.load<.008)p.contact=null;
 }
+export const REBOUND_EDGE=Object.freeze({x:7.27,z:6.39});
 function court(p,far){
- const xe=p.apron?7.78:7.04,ze=p.apron?6.77:6.10;
+ const xe=p.apron?7.78:p.reboundEdge?REBOUND_EDGE.x:7.04,ze=p.apron?6.77:p.reboundEdge?REBOUND_EDGE.z:6.10;
  p.x=clip(p.x,-xe,xe);
  p.z=clip(p.z,-ze,far+ze);
 }
@@ -36,7 +53,7 @@ function court(p,far){
 // clips one coordinate. Work in meters along the normal, not each axis
 // independently; a corner must not absorb the overlap correction.
 function normalRoom(p,nx,nz,far){
- const xe=p.apron?7.78:7.04,ze=p.apron?6.77:6.10;
+ const xe=p.apron?7.78:p.reboundEdge?REBOUND_EDGE.x:7.04,ze=p.apron?6.77:p.reboundEdge?REBOUND_EDGE.z:6.10;
  const x=nx>1e-9?(xe-p.x)/nx:nx< -1e-9?(-xe-p.x)/nx:Infinity;
  const z=nz>1e-9?(far+ze-p.z)/nz:nz< -1e-9?(-ze-p.z)/nz:Infinity;
  return Math.max(0,Math.min(x,z));
@@ -53,7 +70,7 @@ export function solvePlayerContacts(players,dt,far,on=-1){
    const relativeX=a.vx-b.vx,relativeZ=a.vz-b.vz,vel=Math.hypot(relativeX,relativeZ);
    const nx=d>.0001?x/d:vel>.05?relativeX/vel:((i+j)&1?1:0);
    const nz=d>.0001?z/d:vel>.05?relativeZ/vel:(nx?0:1);
-   const radius=(supportRadius(a,nx,nz)+supportRadius(b,nx,nz))*(1-.36*height);
+   const radius=contactRadius(a,b,nx,nz)*(1-.36*height);
    const overlap=radius-d;
    const close=relativeX*nx+relativeZ*nz;
    if(overlap<-.015||overlap<0&&close<.3)continue;
@@ -92,7 +109,7 @@ export function hardSeparate(players,far){
    if(height>.81||a.apron||b.apron)continue;
    const x=b.x-a.x,z=b.z-a.z,ds=x*x+z*z;if(ds>.64)continue;
    const d=Math.sqrt(ds),nx=d>1e-4?x/d:((i+j)&1?1:0),nz=d>1e-4?z/d:(nx?0:1);
-   const radius=(supportRadius(a,nx,nz)+supportRadius(b,nx,nz))*(1-.36*height);
+   const radius=contactRadius(a,b,nx,nz)*(1-.36*height);
    const over=radius-.0198-d;if(over<=.00015)continue;
    const ma=mass(a),mb=mass(b),aw=mb/(ma+mb),bw=1-aw;
    const roomA=normalRoom(a,-nx,-nz,far),roomB=normalRoom(b,nx,nz,far);
@@ -170,14 +187,17 @@ export function steerAlongContact(p,opponents,tx,tz,responsive=false){
   return [x,z];
  }
  const contacts=opponents.map(d=>nearContact(p,d)).filter(Boolean).sort((a,b)=>a.gap-b.gap);
- if(!contacts.length){p.cutStep=null;return [tx,tz];}
+ if(!contacts.length&&!(p.liveTorso&&p.cutStep)){p.cutStep=null;return [tx,tz];}
+ // Keep a planted cut through its first exit step. Dropping the plant
+ // the instant the shoulders clear changes the next frame's direction.
+
  let x=tx,z=tz,cutting=false;
  const step=p.cutStep;
  if(step){
   const ahead=tx*step.fx+tz*step.fz,toward=tx*step.x+tz*step.z;
   if(ahead<.75||toward<-.32)p.cutStep=null;
-  else if(toward<.45){
-   const carry=(.45+1.22*clip(step.left/.23,0,1))*clip(ahead/speed,.45,1);
+  else if(toward<(p.liveTorso?.83:.45)){
+   const carry=(.45+(p.liveTorso?1.52:1.22)*clip(step.left/(p.liveTorso?.275:.23),0,1))*clip(ahead/speed,.45,1);
    x+=step.x*carry;z+=step.z*carry;cutting=true;
   }
  }
@@ -197,13 +217,13 @@ export function steerAlongContact(p,opponents,tx,tz,responsive=false){
   }
   if(into<.20||Math.abs(requested)<.35||tight<.34)continue;
   const side=clip((cross-.28)/.52,0,1);
-  const nudge=sign*Math.min(into*.72,Math.max(0,speed*.82-cross))*tight*side;
+  const nudge=sign*Math.min(into*(p.liveTorso?.89:.72),Math.max(0,speed*.82-cross))*tight*side;
   x+=nz*nudge;z-=nx*nudge;cutting=true;
   if(nudge*sign>.29){
-   p.cutStep={x:nz*sign,z:-nx*sign,fx:nx,fz:nz,left:.23};
+   p.cutStep={x:nz*sign,z:-nx*sign,fx:nx,fz:nz,left:p.liveTorso?.275:.23};
   }
-  if(tight>.70&&cross>.56&&!(d.cutCooldown>0)){
-   d.cutRecovery=.25;d.cutCooldown=.62;
+  if(tight>(p.liveTorso?.56:.70)&&cross>(p.liveTorso?.51:.56)&&!(d.cutCooldown>0)){
+   d.cutRecovery=p.liveTorso?.42:.25;d.cutCooldown=.62;
    d.cutAxis={x:nz*sign,z:-nx*sign};
   }
   break;
@@ -222,17 +242,24 @@ function nearContact(p,d){
  if(d.apron||Math.abs((p.jump??0)-(d.jump??0))>.50)return null;
  const dx=d.x-p.x,dz=d.z-p.z,span=Math.hypot(dx,dz);
  if(span>.79||span<.001)return null;
- const nx=dx/span,nz=dz/span,gap=span-supportRadius(p,nx,nz)-supportRadius(d,nx,nz);
+ const nx=dx/span,nz=dz/span,gap=span-contactRadius(p,d,nx,nz);
  return gap<=.078?{d,nx,nz,gap}:null;
 }
 
 // A defender who has committed his feet to a chest bump cannot instantly
 // mirror the dribbler's first side step. Keep the forward/back read intact.
-export function recoverFromCut(defender,aim){
+export function recoverFromCut(defender,aim,dt=1/120){
  const axis=defender.cutAxis,age=defender.cutRecovery??0;
  if(!axis||age<=0)return aim;
  const along=(aim.x-defender.x)*axis.x+(aim.z-defender.z)*axis.z;
  if(along<=0)return aim;
- const trim=along*(1-(1-clip(age/.25,0,1))**2)*.92;
+ const trim=along*(1-(1-clip(age/(defender.liveTorso?.42:.25),0,1))**2)*.92;
+ if(defender.liveTorso){
+  const toward=defender.vx*axis.x+defender.vz*axis.z;
+  if(toward>0&&age>.18){
+   const plant=toward*(1-Math.exp(-6*dt))*clip((age-.18)/.13,0,1);
+   defender.vx-=axis.x*plant;defender.vz-=axis.z*plant;
+  }
+ }
  return {x:aim.x-axis.x*trim,z:aim.z-axis.z*trim};
 }
